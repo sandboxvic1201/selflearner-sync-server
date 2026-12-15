@@ -1,0 +1,12 @@
+.git
+.gitignore
+data/
+user/
+decks/
+audio/
+tests/
+__pycache__/
+*.pyc
+*.sqlite*
+*.log
+.env

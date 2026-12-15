@@ -1,0 +1,27 @@
+services:
+  selflearner-sync:
+    build: .
+    container_name: selflearner-sync
+    restart: unless-stopped
+    ports:
+      - "8091:8091"
+    environment:
+      SELFLEARNER_HOST: "0.0.0.0"
+      SELFLEARNER_PORT: "8091"
+      SELFLEARNER_DATA_DIR: "/data"
+      SELFLEARNER_TOKENS_PATH: "/data/config/tokens.json"
+      SELFLEARNER_AUTH_REQUIRED: "1"
+      SELFLEARNER_ADMIN_USERS: "admin"
+      # Allow RFC1918 LAN IPs (192.168.x.x / 10.x.x.x / 172.16-31.x.x) and .local hostnames
+      # while still blocking arbitrary public domains (DNS-rebinding defense).
+      SELFLEARNER_ALLOW_PRIVATE_HOSTS: "1"
+      # If exposing behind an HTTPS reverse proxy, add your domain here (comma-separated):
+      # SELFLEARNER_ALLOWED_HOSTS: "sync.example.com"
+    volumes:
+      - ./data:/data
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true

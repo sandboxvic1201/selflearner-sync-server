@@ -1,0 +1,25 @@
+# Runtime data & secrets (never commit)
+data/
+user/
+decks/
+audio/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+tokens.json
+.env
+.env.*
+*.pem
+*.key
+id_rsa
+credentials.json
+*.log
+*.lock
+
+# Python caches
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.DS_Store
