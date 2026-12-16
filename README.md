@@ -10,7 +10,7 @@
 [![Security Audited](https://img.shields.io/badge/Security-PBKDF2%20600k%20%7C%20IDOR%20Isolated-6366F1)](#security-architecture)
 [![License: MIT](https://img.shields.io/badge/License-MIT-F59E0B)](LICENSE)
 
-**English** · [繁體中文說明](README.zh-TW.md)
+**English** · [繁體中文](README.zh-TW.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
 
 <br/>
 

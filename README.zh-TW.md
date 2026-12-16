@@ -10,7 +10,7 @@
 [![Security Audited](https://img.shields.io/badge/資安防護-PBKDF2%20600k%20%7C%20跨帳號隔離-6366F1)](#資安防護架構)
 [![License: MIT](https://img.shields.io/badge/License-MIT-F59E0B)](LICENSE)
 
-[English](README.md) · **繁體中文**
+[English](README.md) · **繁體中文** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
 
 <br/>
 
