@@ -1,0 +1,9 @@
+word,include,notes
+resilient,yes,Core engineering & everyday word
+defer,yes,Matches both split senses (defer payment & defer to authority)
+ubiquitous,yes,High-frequency academic adjective
+pragmatic,yes,Practical approach
+mitigate,yes,Risk management verb
+bottleneck,yes,System performance term
+idempotent,yes,API & distributed systems
+already_known_word,no,Rows marked no / false / 0 / skip are excluded automatically

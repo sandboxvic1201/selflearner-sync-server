@@ -56,6 +56,7 @@
 | **多帳號權限隔離** | 支援多組獨立帳號（例如 `alice`、`bob`），區分 `admin` 與一般 `user` 角色，私人牌組與進度嚴格隔離。 |
 | **預設強資安防護** | PBKDF2-HMAC-SHA256（`600,000` 次迭代）、256-bit SHA-256 雜湊 Bearer Token（`0600` 權限）、IPv6 `/64` 與帳號級登入速率限制、Host/Origin 防 DNS Rebinding 與 CSRF、30 秒 Socket 逾時與併發上限、防 SSRF / Zip-Bomb / XXE / CRLF 注入。 |
 | **區網直連與反向代理兩用** | 同時相容 `/api/...`（直連）與 `/SelfLearner/api/...`（子路徑代理），無縫整合 Caddy、Nginx 與 Cloudflare Tunnel。 |
+| **自訂牌組（CSV / Google 試算表）** | 支援透過本機 CSV/TSV 或 Google 試算表建立／更新自訂牌組（支援純單字自動對應 25,000 字庫或完整 8 欄自訂卡片 — 詳見 [單字清單範例](docs/examples/sample-wordlist.csv)、[完整字卡範例](docs/examples/sample-custom-deck.csv) 與 [App 教學第 7 節](docs/APP_GUIDE.zh-TW.md#7-自訂牌組csv--tsvgoogle-試算表與-apkg-匯入匯出附範例)）。 |
 | **強化版 Docker 容器** | 非 root 身分（UID `10001`）、唯讀根檔案系統（`read_only: true`）、`cap_drop: ALL`、`no-new-privileges:true`、`pids_limit: 128` 並內建 `/healthz` 健康檢查。 |
 
 ---

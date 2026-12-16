@@ -56,6 +56,7 @@
 | **マルチユーザー隔離** | 複数アカウント（`alice`、`bob` など）と `admin` / `user` 権限をサポートし、プライベートデッキや進捗を厳格に分離します。 |
 | **堅牢なデフォルトセキュリティ** | PBKDF2-HMAC-SHA256（`600,000` 回）、256-bit SHA-256 ハッシュ化 Bearer トークン（`0600`）、IPv6 `/64`・ユーザー別ログインレート制限、Host/Origin による DNS リバインディング／CSRF 対策、30 秒ソケットタイムアウト・同時接続上限、SSRF / Zip-Bomb / XXE / CRLF インジェクション対策を実装。 |
 | **LAN 直結・リバースプロキシ両対応** | `/api/...`（直結）と `/SelfLearner/api/...`（サブパスプロキシ）の両方を受け付け、Caddy・Nginx・Cloudflare Tunnel とシームレスに連携します。 |
+| **カスタムデッキ（CSV / Google シート）** | ローカル CSV/TSV や Google スプレッドシートから自分専用デッキを作成・更新可能（25,000 語辞書への自動マッチまたは 8 列フルカスタム形式 — [単語リスト例](docs/examples/sample-wordlist.csv)・[カスタムカード例](docs/examples/sample-custom-deck.csv)・[使い方ガイド §7](docs/APP_GUIDE.ja.md#7-カスタムデッキ作成csv--tsvgoogle-スプレッドシートapkgサンプル付き)）。 |
 | **強化済み Docker イメージ** | 非 root UID `10001`、読み取り専用ルート FS（`read_only: true`）、`cap_drop: ALL`、`no-new-privileges:true`、`pids_limit: 128`、`/healthz` ヘルスチェック内蔵。 |
 
 ---

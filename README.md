@@ -56,6 +56,7 @@
 | **Multi-User Ready** | Clean per-user account isolation (`alice`, `bob`, etc.) with `admin` vs `user` roles and private/shared deck visibility controls. |
 | **Hardened Security by Default** | PBKDF2-HMAC-SHA256 (`600,000` rounds), SHA-256 hashed 256-bit Bearer tokens (`0600`), IPv6 `/64` + per-user login rate limits, Host/Origin DNS-rebinding & CSRF protection, 30s socket timeouts, bounded connection semaphore, SSRF-hardened Google Sheets fetcher, zip-bomb / SQLite / XXE defenses. |
 | **LAN & Reverse-Proxy Friendly** | Accepts both `/api/...` (direct) and `/SelfLearner/api/...` (sub-path proxy) seamlessly behind Caddy, Nginx, Traefik, or Cloudflare Tunnel. |
+| **Custom Decks (CSV / Google Sheets)** | Build & update custom decks from local CSV/TSV files or public/private Google Spreadsheets (auto-matches the 25k Word DB or imports full 8-column cards — see [sample-wordlist.csv](docs/examples/sample-wordlist.csv), [sample-custom-deck.csv](docs/examples/sample-custom-deck.csv) & [App Guide §7](docs/APP_GUIDE.md#7-custom-decks-csv--tsv-google-sheets--apkg-importexport)). |
 | **Hardened Container Image** | Non-root UID `10001`, `read_only: true` root filesystem, `cap_drop: ALL`, `no-new-privileges:true`, `pids_limit: 128`, built-in `/healthz` healthcheck. |
 
 ---

@@ -56,6 +56,7 @@
 | **다중 사용자 권한 격리** | 개별 계정（`alice`, `bob` 등）과 `admin` / `user` 역할을 분리하여 비공개 덱과 학습 진도를 철저히 격리합니다. |
 | **강력한 기본 보안 설계** | PBKDF2-HMAC-SHA256（`600,000`회）, 256-bit SHA-256 해시 Bearer 토큰（`0600` 권한）, IPv6 `/64` 및 계정별 로그인 속도 제한, Host/Origin DNS 리바인딩·CSRF 방어, 30초 소켓 타임아웃 및 동시 연결 제한, SSRF / Zip-Bomb / XXE / CRLF 방어를 내장했습니다. |
 | **LAN 직결 및 리버스 프록시 호환** | `/api/...`（직접 연결）와 `/SelfLearner/api/...`（하위 경로 프록시）를 모두 지원하여 Caddy, Nginx, Cloudflare Tunnel과 매끄럽게 연동됩니다. |
+| **사용자 지정 덱（CSV / Google 시트）** | 로컬 CSV/TSV 또는 Google 스프레드시트로 나만의 덱 생성·갱신（25,000 단어 사전 자동 매칭 또는 8열 전체 사용자 정의 카드 지원 — [단어 목록 예제](docs/examples/sample-wordlist.csv)·[전체 카드 예제](docs/examples/sample-custom-deck.csv)·[앱 가이드 §7](docs/APP_GUIDE.ko.md#7-사용자-지정-덱csv--tsv--google-스프레드시트--apkg-가져오기내보내기예제-포함)）. |
 | **보안 강화 Docker 컨테이너** | Non-root UID `10001`, 읽기 전용 루트 FS（`read_only: true`）, `cap_drop: ALL`, `no-new-privileges:true`, `pids_limit: 128`, 내장 `/healthz` 헬스체크. |
 
 ---

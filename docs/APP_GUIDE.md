@@ -30,7 +30,7 @@
 - [4. Hands-Free Background Loop Listening](#4-hands-free-background-loop-listening)
 - [5. Word & Phrase Database Browser + Quiz Mode](#5-word--phrase-database-browser--quiz-mode)
 - [6. Switching Languages (5 Languages + R2 Language Packs)](#6-switching-languages-5-languages--r2-language-packs)
-- [7. Importing & Exporting Decks (CSV / JSON / .apkg / Google Sheets)](#7-importing--exporting-decks-csv--json-apkg--google-sheets)
+- [7. Custom Decks: CSV / TSV, Google Sheets & .apkg Import/Export](#7-custom-decks-csv--tsv-google-sheets--apkg-importexport)
 - [8. Syncing Across Devices (iCloud & Optional Self-Hosted Server)](#8-syncing-across-devices-icloud--optional-self-hosted-server)
 - [9. Privacy, Tip Jar & Open-Source Attribution](#9-privacy-tip-jar--open-source-attribution)
 
@@ -131,12 +131,74 @@ Go to **Settings → Language & Region** to pick your preferred learning mode:
 
 ---
 
-## 7. Importing & Exporting Decks (CSV / JSON / .apkg / Google Sheets)
+## 7. Custom Decks: CSV / TSV, Google Sheets & .apkg Import/Export
 
-In the **Decks** tab:
-- **Import `.apkg` / `.colpkg` Packages (Offline)**: Import existing flashcard packages locally — choose to import cards + review history or **progress-only** mapped onto SelfLearner's built-in Word Database.
-- **Import CSV / TSV / Google Sheets**: Paste a public Google Sheet URL (or select a local CSV/TSV file) to turn your personal vocabulary list into a linked training deck with instant definitions and Kokoro audio.
-- **Export Backup (Offline)**: Export any deck anytime as **CSV** or **JSON** directly on-device.
+SelfLearner makes it effortless to build and maintain your own **Custom Decks** — whether for exam prep, technical work terms, book reading lists, or team glossaries:
+
+- **Create from the Built-in Word & Phrase Databases**: Create a deck in **Decks → `+`** and add words individually or in bulk from the 25,139-word / 10,185-phrase databases (linked references with zero duplicate storage).
+- **Import CSV / TSV Files (Offline)** or **Sync Directly from Google Sheets (No Server Needed!)**: Choose between two flexible formats below.
+- **Import `.apkg` / `.colpkg` Packages (Offline)**: Import cards + review history, or choose **Progress-Only** to map your history directly onto SelfLearner's built-in Word Database.
+- **Export Backup (Offline)**: Export any deck anytime as **CSV** (UTF-8 with BOM & formula-injection safety) or **JSON**.
+
+---
+
+### Option A — Word List / Training List CSV (Auto-Matched to Built-in 25k Word DB)
+
+If you only list English words (one per line, comma-separated, or with a `word` column), SelfLearner automatically matches inflections via its built-in lemma dictionary (e.g., `running` → `run`, `criteria` → `criterion`), links all pre-split multi-sense cards, and attaches **instant definitions, Kokoro neural audio, and 5-language translations** with zero duplicate storage!
+
+- **Supported headers**: `word` (`headword`, `vocab`, `term`, `front`, `english`, `單字`), optional `word_db_id` (`word_id`, `id`), and optional filter column `include` (`selected`, `enabled`, `in_word_database` — rows marked `no`, `false`, `0`, `n`, `skip`, `否`, `x` are skipped automatically).
+- **Downloadable template**: [sample-wordlist.csv](examples/sample-wordlist.csv)
+
+```csv
+word,include,notes
+resilient,yes,Core engineering & everyday word
+defer,yes,Matches both split senses (defer payment & defer to authority)
+ubiquitous,yes,High-frequency academic adjective
+pragmatic,yes,Practical approach
+already_known_word,no,Rows marked no / false / 0 / skip are excluded automatically
+```
+
+---
+
+### Option B — Full Custom Flashcards CSV / TSV (Custom Definitions & Examples)
+
+For specialized domain terms, non-English vocabulary, or your own custom notes, use the standard 8-column UTF-8 CSV/TSV format (comma `,` and tab `\t` delimiters are auto-detected; fields containing commas should be wrapped in `"..."`).
+
+| Column | Required | Accepted Header Aliases (Case-Insensitive) | Example |
+|---|---|---|---|
+| `word` | **Yes** | `word`, `vocab`, `vocabulary`, `term`, `front`, `english`, `korean`, `單字` | `mitigate` |
+| `pos` | Optional | `pos`, `part of speech`, `詞性` | `v.` |
+| `phonetic` | Optional | `phonetic`, `ipa`, `kk`, `pronunciation`, `romanization`, `音標`, `羅馬拼音` | `/ˈmɪt.ɪ.ɡeɪt/` |
+| `meaning_zh` | Optional | `meaning_zh`, `meaning`, `back`, `translation`, `中文`, `釋義`, `解釋` | `減輕；緩和` |
+| `meaning_en` | Optional | `meaning_en`, `definition`, `英文解釋` | `to make less severe` |
+| `example_en` | Optional | `example_en`, `example`, `sentence`, `例句` | `Rate limiting helps mitigate abuse.` |
+| `example_zh` | Optional | `example_zh`, `例句中譯`, `例句翻譯`, `例句中文` | `速率限制有助於緩解濫用。` |
+| `unit` | Optional | `unit`, `lesson`, `單元` *(integer ≥ 1, default `1`)* | `1` |
+
+> **Headerless CSV also works**: Columns map positionally as `word, meaning_zh, pos (or example_en), example_en, example_zh, phonetic, meaning_en, unit`.
+
+- **Downloadable template**: [sample-custom-deck.csv](examples/sample-custom-deck.csv)
+
+```csv
+word,pos,phonetic,meaning_zh,meaning_en,example_en,example_zh,unit
+resilient,adj.,/rɪˈzɪl.jənt/,有韌性的；能迅速恢復的,able to recover quickly from difficult conditions or setbacks,"A resilient system keeps running even when one node fails.",具韌性的系統即使單一節點故障也能持續運作。,1
+mitigate,v.,/ˈmɪt.ɪ.ɡeɪt/,減輕；緩和,"to make something less harmful, unpleasant, or severe","Rate limiting helps mitigate brute-force login attempts.",速率限制有助於緩解暴力破解登入攻擊。,1
+idempotent,adj.,/ˌaɪ.dəmˈpoʊ.tənt/,冪等的（重複執行結果一致）,producing the same result even when applied multiple times,"Make sure your payment retry API is idempotent.",請確保付款重試 API 具備冪等性。,1
+```
+
+---
+
+### Importing Directly from Google Sheets (Step-by-Step)
+
+1. Prepare your sheet in **Google Sheets** using either Option A (word list) or Option B (full 8-column format).
+2. Click **Share** → set General access to **"Anyone with the link → Viewer"**.
+3. Copy the spreadsheet URL (any of the formats below work automatically):
+   - Full edit/view link: `https://docs.google.com/spreadsheets/d/<SHEET_ID>/edit#gid=0`
+   - Specific worksheet tab: enter the tab name in the app's **Sheet Tab** field (or append `#sheet=MyTab` to the URL)
+   - Bare Spreadsheet ID: `<SHEET_ID>`
+   - Direct HTTPS raw `.csv` / `.tsv` URL (e.g. from GitHub raw links)
+4. In SelfLearner, open **Decks → `+` → Import CSV / Google Sheet**, paste the link, and tap **Import**.
+5. Re-importing the same Google Sheet updates your deck smoothly while keeping all existing FSRS progress intact!
 
 ---
 

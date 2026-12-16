@@ -30,7 +30,7 @@
 - [4. 通勤锁屏循环播放（免看屏幕练听力）](#4-通勤锁屏循环播放免看屏幕练听力)
 - [5. 词库／短语库浏览与测验模式](#5-词库短语库浏览与测验模式)
 - [6. 切换 5 种学习语言（含轻量云端语言包）](#6-切换-5-种学习语言含轻量云端语言包)
-- [7. 牌组导入与导出（CSV / JSON / .apkg / Google 表格）](#7-牌组导入与导出csv--json-apkg--google-表格)
+- [7. 自定义牌组：CSV / TSV、Google 表格与 .apkg 导入导出（附示例）](#7-自定义牌组csv--tsvgoogle-表格与-apkg-导入导出附示例)
 - [8. 跨设备同步（iCloud 与可选自托管服务器）](#8-跨设备同步icloud-与可选自托管服务器)
 - [9. 隐私保护、赞赏支持与开源协议](#9-隐私保护赞赏支持与开源协议)
 
@@ -131,12 +131,74 @@ SelfLearner 采用现代 **FSRS（Free Spaced Repetition Scheduler）** 算法�
 
 ---
 
-## 7. 牌组导入与导出（CSV / JSON / .apkg / Google 表格）
+## 7. 自定义牌组：CSV / TSV、Google 表格与 .apkg 导入导出（附示例）
 
-在 **牌组** 页面中支持多种数据互通：
-- **离线导入 `.apkg` / `.colpkg` 卡片包**：支持完整导入牌组与历史进度，或选择**「仅导入进度」**直接映射到内置词库，不重复创建多余牌组。
-- **导入 CSV / TSV / Google 表格**：粘贴公开 Google 表格链接或选择本地 CSV 文件，自动关联内置词库生成含释义与 Kokoro 发音的训练牌组。
-- **离线导出备份**：随时在设备本地将牌组导出为 **CSV** 或 **JSON**。
+SelfLearner 完整支持创建与维护专属的 **自定义牌组（Custom Decks）**，无论是备考词表、工作专业术语、阅读生词本还是团队共享词汇表都能轻松管理：
+
+- **从内置词库／短语库创建**：在 **牌组 → `+`** 新建牌组后，可从 25,139 词库与 10,185 短语库单条或批量添加（引用链接、零重复占空间）。
+- **离线导入 CSV / TSV 文件** 或 **直接联动 Google 表格（无需服务器！）**：支持以下两种灵活格式。
+- **离线导入 `.apkg` / `.colpkg` 卡片包**：支持导入完整卡片与复习记录，或选**「仅导入进度」**直接映射到内置词库。
+- **离线导出备份**：随时在设备本地将任意牌组导出为 **CSV**（UTF-8 BOM 且内置表格公式注入防护）或 **JSON**。
+
+---
+
+### 格式 A — 单词清单 CSV（自动匹配内置 25,000 词库，免手动填释义）
+
+只需列出英文单词（每行一词、逗号分隔，或包含 `word` 列），SelfLearner 会通过内置词形还原索引自动匹配变形（如 `running` → `run`、`criteria` → `criterion`），并自动关联**多义词分卡、释义、Kokoro 自然发音与全 5 种语言翻译**！
+
+- **支持表头别名**：`word`（`headword`、`vocab`、`term`、`front`、`english`、`單字`、`英文`）、可选 `word_db_id`（`word_id`、`id`）以及可选筛选列 `include`（`selected`、`enabled`、`勾選`、`是否收錄` —— 填入 `no`、`false`、`0`、`n`、`skip`、`否`、`x` 的行将自动跳过）。
+- **下载示例文件**：[sample-wordlist.csv](examples/sample-wordlist.csv)
+
+```csv
+word,include,notes
+resilient,yes,Core engineering & everyday word
+defer,yes,Matches both split senses (defer payment & defer to authority)
+ubiquitous,yes,High-frequency academic adjective
+pragmatic,yes,Practical approach
+already_known_word,no,Rows marked no / false / 0 / skip are excluded automatically
+```
+
+---
+
+### 格式 B — 完整自定义卡片 CSV / TSV（自定义释义、例句与单元）
+
+适合专业术语、非英语词汇或个人笔记；采用标准 8 列 UTF-8 CSV/TSV 格式（自动识别逗号 `,` 或制表符 `\t` 分隔；字段内含逗号时请用双引号 `"..."` 包裹）。
+
+| 列名 | 是否必填 | 支持的表头别名（不区分大小写） | 示例 |
+|---|---|---|---|
+| `word` | **必填** | `word`, `vocab`, `vocabulary`, `term`, `front`, `english`, `korean`, `單字` | `mitigate` |
+| `pos` | 可选 | `pos`, `part of speech`, `詞性` | `v.` |
+| `phonetic` | 可选 | `phonetic`, `ipa`, `kk`, `pronunciation`, `romanization`, `音標`, `羅馬拼音` | `/ˈmɪt.ɪ.ɡeɪt/` |
+| `meaning_zh` | 可选 | `meaning_zh`, `meaning`, `back`, `translation`, `中文`, `釋義`, `解釋` | `减轻；缓和` |
+| `meaning_en` | 可选 | `meaning_en`, `definition`, `英文解釋` | `to make less severe` |
+| `example_en` | 可选 | `example_en`, `example`, `sentence`, `例句` | `Rate limiting helps mitigate abuse.` |
+| `example_zh` | 可选 | `example_zh`, `例句中譯`, `例句翻譯`, `例句中文` | `速率限制有助于缓解滥用。` |
+| `unit` | 可选 | `unit`, `lesson`, `單元` *（正整数 ≥ 1，默认 `1`）* | `1` |
+
+> **无表头 CSV 也可直接导入**：默认按顺序映射为 `word, meaning_zh, pos(或 example_en), example_en, example_zh, phonetic, meaning_en, unit`。
+
+- **下载示例文件**：[sample-custom-deck.csv](examples/sample-custom-deck.csv)
+
+```csv
+word,pos,phonetic,meaning_zh,meaning_en,example_en,example_zh,unit
+resilient,adj.,/rɪˈzɪl.jənt/,有韧性的；能迅速恢复的,able to recover quickly from difficult conditions or setbacks,"A resilient system keeps running even when one node fails.",具韧性的系统即使单一节点故障也能持续运行。,1
+mitigate,v.,/ˈmɪt.ɪ.ɡeɪt/,减轻；缓和,"to make something less harmful, unpleasant, or severe","Rate limiting helps mitigate brute-force login attempts.",速率限制有助于缓解暴力破解登录攻击。,1
+idempotent,adj.,/ˌaɪ.dəmˈpoʊ.tənt/,幂等的（重复执行结果一致）,producing the same result even when applied multiple times,"Make sure your payment retry API is idempotent.",请确保付款重试 API 具备幂等性。,1
+```
+
+---
+
+### Google 表格直接导入步骤
+
+1. 在 **Google 表格（Google Sheets）** 中按格式 A（单词清单）或格式 B（完整 8 列）创建表格。
+2. 点击右上角 **共享（Share）** → 将常规访问权限设为 **「知道链接的任何人 → 查看者」**。
+3. 复制链接（以下格式均自动支持）：
+   - 完整链接：`https://docs.google.com/spreadsheets/d/<表格ID>/edit#gid=0`
+   - 指定工作表标签页：在 App 的 **工作表名称（Tab）** 栏填入标签名（或在链接末尾加上 `#sheet=标签名`）
+   - 仅粘贴纯表格 ID：`<表格ID>`
+   - 直接 HTTPS `.csv` / `.tsv` 原始链接（如 GitHub Raw CSV）
+4. 在 App 中打开 **牌组 → `+` → 导入 CSV / Google 表格**，粘贴链接并点击 **导入**。
+5. 后续在表格中增改单词后，重新导入同一份表格即可自动更新牌组并完整保留现有 FSRS 学习进度！
 
 ---
 

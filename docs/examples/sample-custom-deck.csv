@@ -1,0 +1,6 @@
+word,pos,phonetic,meaning_zh,meaning_en,example_en,example_zh,unit
+resilient,adj.,/rɪˈzɪl.jənt/,有韌性的；能迅速恢復的,able to recover quickly from difficult conditions or setbacks,"A resilient system keeps running even when one node fails.",具韌性的系統即使單一節點故障也能持續運作。,1
+mitigate,v.,/ˈmɪt.ɪ.ɡeɪt/,減輕；緩和,"to make something less harmful, unpleasant, or severe","Rate limiting helps mitigate brute-force login attempts.",速率限制有助於緩解暴力破解登入攻擊。,1
+idempotent,adj.,/ˌaɪ.dəmˈpoʊ.tənt/,冪等的（重複執行結果一致）,producing the same result even when applied multiple times,"Make sure your payment retry API is idempotent.",請確保付款重試 API 具備冪等性。,1
+pragmatic,adj.,/præɡˈmæt.ɪk/,務實的；實事求是的,dealing with things sensibly and realistically,"She took a pragmatic approach to shipping the first release.",她以務實的方式推進第一個版本上線。,2
+trade-off,n.,/ˈtreɪd.ɔːf/,權衡；取捨,a balance achieved between two desirable but incompatible features,"Every architecture decision involves a trade-off between latency and cost.",每個架構決策都牽涉到延遲與成本之間的權衡。,2

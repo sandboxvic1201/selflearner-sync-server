@@ -30,7 +30,7 @@
 - [4. 通勤鎖屏循環播放（免看螢幕練聽力）](#4-通勤鎖屏循環播放免看螢幕練聽力)
 - [5. 單字庫／片語庫瀏覽與測驗模式](#5-單字庫片語庫瀏覽與測驗模式)
 - [6. 切換 5 種學習語系（含免佔容量雲端語言包）](#6-切換-5-種學習語系含免佔容量雲端語言包)
-- [7. 牌組匯入與匯出（CSV / JSON / .apkg / Google 試算表）](#7-牌組匯入與匯出csv--json-apkg--google-試算表)
+- [7. 自訂牌組：CSV / TSV、Google 試算表與 .apkg 匯入匯出（附範例）](#7-自訂牌組csv--tsvgoogle-試算表與-apkg-匯入匯出附範例)
 - [8. 跨裝置同步（iCloud 與選配自架伺服器）](#8-跨裝置同步icloud-與選配自架伺服器)
 - [9. 隱私權、自由贊助與開源授權](#9-隱私權自由贊助與開源授權)
 
@@ -131,12 +131,74 @@ SelfLearner 採用現代 **FSRS（Free Spaced Repetition Scheduler）** 演算�
 
 ---
 
-## 7. 牌組匯入與匯出（CSV / JSON / .apkg / Google 試算表）
+## 7. 自訂牌組：CSV / TSV、Google 試算表與 .apkg 匯入匯出（附範例）
 
-在 **牌組** 分頁中支援多種個人資料互通：
-- **離線匯入 `.apkg` / `.colpkg` 字卡套件**：可選擇完整匯入牌組與歷史進度，或**「僅匯入進度」**直接對應套用到 SelfLearner 內建字庫，不重複建立多餘牌組。
-- **匯入 CSV / TSV / Google 試算表**：貼上公開 Google 試算表連結或選取本機 CSV 檔，自動對應內建字庫產生含發音與釋義的專屬訓練清單。
-- **離線匯出備份**：隨時可將任何牌組本機匯出為 **CSV** 或 **JSON** 保存。
+SelfLearner 完整支援打造並持續維護專屬的 **自訂牌組（Custom Decks）**，不論是考試單字表、工作專業術語、閱讀生詞筆記或團隊共編字彙表都能輕鬆管理：
+
+- **從內建字庫／片語庫建立**：在 **牌組 → `+`** 建立自訂牌組後，可從 25,139 單字庫與 10,185 片語庫單筆或批次加入（連結引用、零重複佔用空間）。
+- **離線匯入 CSV / TSV 檔** 或 **直接連動 Google 試算表（免架伺服器！）**：支援以下兩種彈性格式。
+- **離線匯入 `.apkg` / `.colpkg` 字卡套件**：可匯入完整卡片與複習紀錄，或選**「僅匯入進度」**直接對應到內建字庫。
+- **離線匯出備份**：隨時可將任何牌組本機匯出為 **CSV**（UTF-8 BOM 並內建試算表公式注入防護）或 **JSON**。
+
+---
+
+### 格式 A — 單字清單 CSV（自動對應內建 25,000 字庫，免自己填解釋）
+
+只要貼上英文單字清單（每行一字、逗號分隔，或含 `word` 欄位），SelfLearner 會自動透過詞形還原索引匹配變化形（如 `running` → `run`、`criteria` → `criterion`），連同**預先拆分的多義詞卡、釋義、Kokoro 自然發音與全 5 語系翻譯**一次自動補齊！
+
+- **支援標題別名**：`word`（`headword`、`vocab`、`term`、`front`、`english`、`單字`、`英文`）、選用 `word_db_id`（`word_id`、`id`），以及選用篩選欄 `include`（`selected`、`enabled`、`勾選`、`是否收錄` —— 填入 `no`、`false`、`0`、`n`、`skip`、`否`、`x` 的列會自動略過）。
+- **下載範例檔**：[sample-wordlist.csv](examples/sample-wordlist.csv)
+
+```csv
+word,include,notes
+resilient,yes,Core engineering & everyday word
+defer,yes,Matches both split senses (defer payment & defer to authority)
+ubiquitous,yes,High-frequency academic adjective
+pragmatic,yes,Practical approach
+already_known_word,no,Rows marked no / false / 0 / skip are excluded automatically
+```
+
+---
+
+### 格式 B — 完整自訂字卡 CSV / TSV（自填解釋、例句與單元）
+
+適合專業領域名詞、非英文語言或自寫筆記；採用標準 8 欄 UTF-8 CSV/TSV 格式（自動偵測逗號 `,` 或 Tab `\t` 分隔；若欄位內容本身含有逗號，請以雙引號 `"..."` 包覆）。
+
+| 欄位名稱 | 是否必填 | 支援的標題別名（不分大小寫） | 範例 |
+|---|---|---|---|
+| `word` | **必填** | `word`, `vocab`, `vocabulary`, `term`, `front`, `english`, `korean`, `單字` | `mitigate` |
+| `pos` | 選填 | `pos`, `part of speech`, `詞性` | `v.` |
+| `phonetic` | 選填 | `phonetic`, `ipa`, `kk`, `pronunciation`, `romanization`, `音標`, `羅馬拼音` | `/ˈmɪt.ɪ.ɡeɪt/` |
+| `meaning_zh` | 選填 | `meaning_zh`, `meaning`, `back`, `translation`, `中文`, `中文解釋`, `釋義`, `解釋` | `減輕；緩和` |
+| `meaning_en` | 選填 | `meaning_en`, `definition`, `英文解釋` | `to make less severe` |
+| `example_en` | 選填 | `example_en`, `example`, `sentence`, `例句` | `Rate limiting helps mitigate abuse.` |
+| `example_zh` | 選填 | `example_zh`, `例句中譯`, `例句翻譯`, `例句中文` | `速率限制有助於緩解濫用。` |
+| `unit` | 選填 | `unit`, `lesson`, `單元` *（正整數 ≥ 1，預設 `1`）* | `1` |
+
+> **無標題列也能直接匯入**：系統會自動依序對應 `單字, 中文解釋, 詞性(或例句), 英文例句, 例句翻譯, 音標, 英文解釋, 單元`。
+
+- **下載範例檔**：[sample-custom-deck.csv](examples/sample-custom-deck.csv)
+
+```csv
+word,pos,phonetic,meaning_zh,meaning_en,example_en,example_zh,unit
+resilient,adj.,/rɪˈzɪl.jənt/,有韌性的；能迅速恢復的,able to recover quickly from difficult conditions or setbacks,"A resilient system keeps running even when one node fails.",具韌性的系統即使單一節點故障也能持續運作。,1
+mitigate,v.,/ˈmɪt.ɪ.ɡeɪt/,減輕；緩和,"to make something less harmful, unpleasant, or severe","Rate limiting helps mitigate brute-force login attempts.",速率限制有助於緩解暴力破解登入攻擊。,1
+idempotent,adj.,/ˌaɪ.dəmˈpoʊ.tənt/,冪等的（重複執行結果一致）,producing the same result even when applied multiple times,"Make sure your payment retry API is idempotent.",請確保付款重試 API 具備冪等性。,1
+```
+
+---
+
+### Google 試算表直接匯入步驟
+
+1. 在 **Google 試算表（Google Sheets）** 中依上述格式 A（單字清單）或格式 B（完整 8 欄）建立表格。
+2. 點擊右上角 **共用（Share）** → 將一般存取權設為 **「知道連結的任何人 → 檢視者」**。
+3. 複製網址（以下格式全部自動支援）：
+   - 完整網址：`https://docs.google.com/spreadsheets/d/<試算表ID>/edit#gid=0`
+   - 指定特定工作表分頁：於 App 的 **工作表名稱（Tab）** 欄位填入分頁名稱（或在網址尾端加上 `#sheet=分頁名`）
+   - 僅貼上純試算表 ID：`<試算表ID>`
+   - 直接 HTTPS 原始 `.csv` / `.tsv` 連結（例如 GitHub Raw CSV）
+4. 在 App 開啟 **牌組 → `+` → 匯入 CSV / Google 試算表**，貼上連結並點 **匯入** 即可。
+5. 日後在試算表新增單字後，再次匯入同一份試算表就會自動更新牌組並完整保留既有的 FSRS 學習進度！
 
 ---
 

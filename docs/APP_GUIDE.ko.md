@@ -30,7 +30,7 @@
 - [4. 출퇴근용 백그라운드 반복 청취（루프 리스닝）](#4-출퇴근용-백그라운드-반복-청취루프-리스닝)
 - [5. 단어·구문 데이터베이스 검색 및 퀴즈 모드](#5-단어구문-데이터베이스-검색-및-퀴즈-모드)
 - [6. 5개 학습 언어 전환（클라우드 언어 팩 지원）](#6-5개-학습-언어-전환클라우드-언어-팩-지원)
-- [7. 덱 가져오기 / 내보내기（CSV / JSON / .apkg / Google 시트）](#7-덱-가져오기--내보내기csv--json-apkg--google-시트)
+- [7. 사용자 지정 덱：CSV / TSV · Google 스프레드시트 · .apkg 가져오기/내보내기（예제 포함）](#7-사용자-지정-덱csv--tsv--google-스프레드시트--apkg-가져오기내보내기예제-포함)
 - [8. 기기 간 동기화（iCloud 및 선택형 셀프 호스팅 서버）](#8-기기-간-동기화icloud-및-선택형-셀프-호스팅-서버)
 - [9. 개인정보 보호, 자율 후원 및 오픈소스 라이선스](#9-개인정보-보호-자율-후원-및-오픈소스-라이선스)
 
@@ -131,12 +131,74 @@ SelfLearner는 최신 **FSRS（Free Spaced Repetition Scheduler）** 알고리�
 
 ---
 
-## 7. 덱 가져오기 / 내보내기（CSV / JSON / .apkg / Google 시트）
+## 7. 사용자 지정 덱：CSV / TSV · Google 스프레드시트 · .apkg 가져오기/내보내기（예제 포함）
 
-**덱** 탭에서 다양한 학습 데이터를 자유롭게 연동할 수 있습니다：
-- **`.apkg` / `.colpkg` 오프라인 가져오기**：덱과 복습 기록을 함께 가져오거나, **「진도만 가져오기」**로 내장 영단어 데이터베이스에 복습 기록만 매핑할 수 있습니다.
-- **CSV / TSV / Google 스프레드시트 가져오기**：공개 Google 시트 URL이나 로컬 CSV 파일을 불러오면 내장 사전과 자동 매칭되어 뜻과 Kokoro 음성이 포함된 나만의 덱이 생성됩니다.
-- **오프라인 백업 내보내기**：모든 덱을 기기에서 바로 **CSV** 또는 **JSON** 파일로 내보낼 수 있습니다.
+SelfLearner는 시험 대비 단어장, 업무 전문 용어, 독서 단어 노트, 스터디 공유 단어장 등 나만의 **사용자 지정 덱（Custom Decks）** 을 손쉽게 만들고 지속적으로 업데이트할 수 있습니다：
+
+- **내장 25,139 단어·10,185 구문 사전에서 생성**：**덱 → `+`** 로 새 덱을 만든 뒤 사전 탭에서 개별 또는 다중 선택으로 일괄 추가（참조 링크 방식으로 중복 저장 없음）.
+- **CSV / TSV 오프라인 가져오기** 및 **Google 스프레드시트 직접 연동（서버 불필요!）**：목적에 따라 아래 2가지 형식을 모두 지원합니다.
+- **`.apkg` / `.colpkg` 오프라인 가져오기**：카드＋복습 기록 일괄 가져오기 또는 **「진도만 가져오기」**로 내장 사전에 복습 기록만 매핑 가능.
+- **오프라인 백업 내보내기**：모든 덱을 기기에서 바로 **CSV**（UTF-8 BOM·수식 인젝션 방어 적용）또는 **JSON**으로 내보낼 수 있습니다.
+
+---
+
+### 형식 A — 단어 목록 CSV（내장 25,000 단어 사전 자동 매칭 · 뜻 입력 불필요）
+
+영단어 목록만 적어 넣으면（한 줄에 한 단어, 쉼표 구분, 또는 `word` 열 포함）내장 표제어（원형）사전이 굴절형까지 자동 매칭（예: `running` → `run`, `criteria` → `criterion`）하여 **다의어 분리 카드, 뜻, Kokoro 자연 음성, 5개 언어 번역**을 자동으로 연결해 줍니다！
+
+- **지원 헤더 별칭**：`word`（`headword`, `vocab`, `term`, `front`, `english`）, 선택 열 `word_db_id`（`word_id`, `id`）, 선택 필터 열 `include`（`selected`, `enabled`, `in_word_database` — `no`, `false`, `0`, `n`, `skip`, `x`로 표시된 행은 자동 제외）.
+- **예제 CSV 다운로드**：[sample-wordlist.csv](examples/sample-wordlist.csv)
+
+```csv
+word,include,notes
+resilient,yes,Core engineering & everyday word
+defer,yes,Matches both split senses (defer payment & defer to authority)
+ubiquitous,yes,High-frequency academic adjective
+pragmatic,yes,Practical approach
+already_known_word,no,Rows marked no / false / 0 / skip are excluded automatically
+```
+
+---
+
+### 형식 B — 전체 사용자 정의 플래시카드 CSV / TSV（직접 뜻·예문 작성）
+
+전문 용어나 나만의 설명·예문을 직접 넣고 싶을 때는 표준 8열 UTF-8 CSV / TSV 형식을 사용하세요（쉼표 `,` 와 탭 `\t` 구분자를 자동 감지하며, 값 안에 쉼표가 있으면 `"..."` 로 감싸세요）.
+
+| 열 이름 | 필수 여부 | 허용 헤더 별칭（대소문자 무관） | 예시 |
+|---|---|---|---|
+| `word` | **필수** | `word`, `vocab`, `vocabulary`, `term`, `front`, `english`, `korean` | `mitigate` |
+| `pos` | 선택 | `pos`, `part of speech` | `v.` |
+| `phonetic` | 선택 | `phonetic`, `ipa`, `kk`, `pronunciation`, `romanization` | `/ˈmɪt.ɪ.ɡeɪt/` |
+| `meaning_zh` | 선택 | `meaning_zh`, `meaning`, `back`, `translation` | `완화하다; 줄이다` |
+| `meaning_en` | 선택 | `meaning_en`, `definition` | `to make less severe` |
+| `example_en` | 선택 | `example_en`, `example`, `sentence` | `Rate limiting helps mitigate abuse.` |
+| `example_zh` | 선택 | `example_zh` | `속도 제한은 악용을 완화하는 데 도움이 된다.` |
+| `unit` | 선택 | `unit`, `lesson` *（1 이상 정수, 기본값 `1`）* | `1` |
+
+> **헤더 없는 CSV도 지원**：앞에서부터 `word, meaning_zh, pos(또는 example_en), example_en, example_zh, phonetic, meaning_en, unit` 순서로 자동 매핑됩니다.
+
+- **예제 CSV 다운로드**：[sample-custom-deck.csv](examples/sample-custom-deck.csv)
+
+```csv
+word,pos,phonetic,meaning_zh,meaning_en,example_en,example_zh,unit
+resilient,adj.,/rɪˈzɪl.jənt/,회복력이 강한; 탄력적인,able to recover quickly from difficult conditions or setbacks,"A resilient system keeps running even when one node fails.",탄력적인 시스템은 노드 하나가 실패해도 계속 작동한다.,1
+mitigate,v.,/ˈmɪt.ɪ.ɡeɪt/,완화하다; 경감하다,"to make something less harmful, unpleasant, or severe","Rate limiting helps mitigate brute-force login attempts.",속도 제한은 무차별 대입 로그인 시도를 완화한다.,1
+idempotent,adj.,/ˌaɪ.dəmˈpoʊ.tənt/,멱등적인（여러 번 실행해도 동일 결과）,producing the same result even when applied multiple times,"Make sure your payment retry API is idempotent.",결제 재시도 API는 멱등성을 보장해야 한다.,1
+```
+
+---
+
+### Google 스프레드시트 직접 가져오기 단계
+
+1. **Google 스프레드시트（Google Sheets）** 에서 형식 A（단어 목록）또는 형식 B（8열 전체 형식）로 시트를 작성합니다.
+2. 우측 상단 **공유（Share）** → 일반 액세스를 **「링크가 있는 모든 사용자 → 뷰어」** 로 설정합니다.
+3. 주소를 복사합니다（아래 형식 모두 자동 인식）：
+   - 전체 링크：`https://docs.google.com/spreadsheets/d/<SHEET_ID>/edit#gid=0`
+   - 특정 탭 지정：앱의 **시트 탭（Tab）** 입력란에 탭 이름 입력（또는 링크 끝에 `#sheet=탭이름` 추가）
+   - 스프레드시트 ID만 입력：`<SHEET_ID>`
+   - 직접 HTTPS `.csv` / `.tsv` 링크（예: GitHub Raw CSV）
+4. 앱에서 **덱 → `+` → CSV / Google 시트 가져오기** 를 열고 링크를 붙여넣은 뒤 **가져오기** 를 탭하세요.
+5. 나중에 시트에 단어를 추가하고 같은 링크를 다시 가져오면 기존 FSRS 학습 진도를 그대로 유지하면서 덱만 깔끔하게 갱신됩니다！
 
 ---
 

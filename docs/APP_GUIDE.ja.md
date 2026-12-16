@@ -30,7 +30,7 @@
 - [4. 通勤向けバックグラウンド連続再生（ループリスニング）](#4-通勤向けバックグラウンド連続再生ループリスニング)
 - [5. 単語・フレーズデータベース検索＆クイズ](#5-単語フレーズデータベース検索クイズ)
 - [6. 5 言語の切り替え（クラウド言語パック対応）](#6-5-言語の切り替えクラウド言語パック対応)
-- [7. デッキのインポート／エクスポート（CSV / JSON / .apkg / Google シート）](#7-デッキのインポートエクスポートcsv--json-apkg--google-シート)
+- [7. カスタムデッキ作成：CSV / TSV・Google スプレッドシート・.apkg（サンプル付き）](#7-カスタムデッキ作成csv--tsvgoogle-スプレッドシートapkgサンプル付き)
 - [8. 複数端末同期（iCloud ＆任意セルフホストサーバー）](#8-複数端末同期icloud-任意セルフホストサーバー)
 - [9. プライバシー・任意の応援チップ・オープンソース表記](#9-プライバシー任意の応援チップオープンソース表記)
 
@@ -131,12 +131,74 @@ SelfLearner は最新の **FSRS（Free Spaced Repetition Scheduler）** アル�
 
 ---
 
-## 7. デッキのインポート／エクスポート（CSV / JSON / .apkg / Google シート）
+## 7. カスタムデッキ作成：CSV / TSV・Google スプレッドシート・.apkg（サンプル付き）
 
-**デッキ** タブから各種データ形式を扱えます：
-- **`.apkg` / `.colpkg` オフライン取り込み**：カード＋履歴の一括取り込みに加え、**「進捗のみ取り込み」**で内蔵単語データベースへ履歴だけを反映することも可能です。
-- **CSV / TSV / Google スプレッドシート取り込み**：公開 Google シート URL または CSV ファイルから、定義・Kokoro 音声付きの自分専用トレーニングデッキを作成できます。
-- **オフラインエクスポート**：任意のデッキを端末内で **CSV** または **JSON** として出力できます。
+SelfLearner では、試験対策リスト・業務専門用語・読書ノート・チーム共有用語集など、自分だけの **カスタムデッキ（Custom Decks）** を柔軟に作成・更新できます：
+
+- **内蔵 25,139 単語＆10,185 フレーズ辞書から作成**：**デッキ → `+`** で新規作成し、辞書タブから 1 語ずつ／複数選択で一括追加（参照リンク方式で容量を重複消費しません）。
+- **CSV / TSV オフライン取り込み** および **Google スプレッドシート直接取り込み（サーバー不要！）**：用途に合わせて下記 2 形式に対応。
+- **`.apkg` / `.colpkg` オフライン取り込み**：カード＋履歴の一括取り込みに加え、**「進捗のみ取り込み」**で内蔵辞書へ履歴だけ反映可能。
+- **オフラインエクスポート**：任意のデッキを端末内で **CSV**（UTF-8 BOM・数式インジェクション対策済み）または **JSON** として出力できます。
+
+---
+
+### 形式 A — 単語リスト CSV（内蔵 25,000 語辞書へ自動マッチ・意味入力不要）
+
+英単語だけを並べたリスト（1 行 1 語、カンマ区切り、または `word` 列付き）を読み込むと、内蔵見出し語（レンマ）辞書で活用形を自動照合（例：`running` → `run`、`criteria` → `criterion`）し、**多義語分割カード・定義・Kokoro 自然音声・全 5 言語翻訳**を自動で紐付けます！
+
+- **対応ヘッダー別名**：`word`（`headword`, `vocab`, `term`, `front`, `english`）、任意の `word_db_id`（`word_id`, `id`）、任意のフィルタ列 `include`（`selected`, `enabled`, `in_word_database` —— `no`, `false`, `0`, `n`, `skip`, `x` の行を自動除外）。
+- **サンプル CSV ダウンロード**：[sample-wordlist.csv](examples/sample-wordlist.csv)
+
+```csv
+word,include,notes
+resilient,yes,Core engineering & everyday word
+defer,yes,Matches both split senses (defer payment & defer to authority)
+ubiquitous,yes,High-frequency academic adjective
+pragmatic,yes,Practical approach
+already_known_word,no,Rows marked no / false / 0 / skip are excluded automatically
+```
+
+---
+
+### 形式 B — フルカスタム単語帳 CSV / TSV（独自の定義・例文を登録）
+
+専門用語や独自メモを登録する場合は標準 8 列の UTF-8 CSV / TSV 形式を使用します（カンマ `,` とタブ `\t` を自動判別。セル内にカンマを含む場合は `"..."` で囲んでください）。
+
+| 列名 | 必須 | 対応ヘッダー別名（大小文字区別なし） | 例 |
+|---|---|---|---|
+| `word` | **必須** | `word`, `vocab`, `vocabulary`, `term`, `front`, `english`, `korean` | `mitigate` |
+| `pos` | 任意 | `pos`, `part of speech` | `v.` |
+| `phonetic` | 任意 | `phonetic`, `ipa`, `kk`, `pronunciation`, `romanization` | `/ˈmɪt.ɪ.ɡeɪt/` |
+| `meaning_zh` | 任意 | `meaning_zh`, `meaning`, `back`, `translation` | `緩和する；軽減する` |
+| `meaning_en` | 任意 | `meaning_en`, `definition` | `to make less severe` |
+| `example_en` | 任意 | `example_en`, `example`, `sentence` | `Rate limiting helps mitigate abuse.` |
+| `example_zh` | 任意 | `example_zh` | `レート制限は悪用の緩和に役立つ。` |
+| `unit` | 任意 | `unit`, `lesson` *（1 以上の整数、既定 `1`）* | `1` |
+
+> **ヘッダーなし CSV も自動対応**：先頭から `word, meaning_zh, pos (または example_en), example_en, example_zh, phonetic, meaning_en, unit` の順で読み込みます。
+
+- **サンプル CSV ダウンロード**：[sample-custom-deck.csv](examples/sample-custom-deck.csv)
+
+```csv
+word,pos,phonetic,meaning_zh,meaning_en,example_en,example_zh,unit
+resilient,adj.,/rɪˈzɪl.jənt/,回復力のある；しなやかな,able to recover quickly from difficult conditions or setbacks,"A resilient system keeps running even when one node fails.",回復力の高いシステムは1ノード障害時も稼働し続ける。,1
+mitigate,v.,/ˈmɪt.ɪ.ɡeɪt/,軽減する；緩和する,"to make something less harmful, unpleasant, or severe","Rate limiting helps mitigate brute-force login attempts.",レート制限は総当たり攻撃の緩和に役立つ。,1
+idempotent,adj.,/ˌaɪ.dəmˈpoʊ.tənt/,べき等の（何度実行しても同じ結果）,producing the same result even when applied multiple times,"Make sure your payment retry API is idempotent.",決済リトライAPIはべき等になるよう設計してください。,1
+```
+
+---
+
+### Google スプレッドシート直接取り込み手順
+
+1. **Google スプレッドシート**で形式 A（単語リスト）または形式 B（8 列カスタム形式）を作成します。
+2. 右上の **共有** → 一般的なアクセスを **「リンクを知っている全員 → 閲覧者」** に設定します。
+3. URL をコピーします（以下いずれも自動認識）：
+   - 通常 URL：`https://docs.google.com/spreadsheets/d/<SHEET_ID>/edit#gid=0`
+   - 特定シート指定：アプリの **シート名（Tab）** 欄に入力（または URL 末尾に `#sheet=シート名` を付与）
+   - スプレッドシート ID 単体：`<SHEET_ID>`
+   - 直接 HTTPS の `.csv` / `.tsv` URL（GitHub Raw CSV 等）
+4. アプリで **デッキ → `+` → CSV / Google シート取り込み** を開き、URL を貼って **取り込み** をタップ。
+5. シートを更新後に再取り込みすると、既存の FSRS 学習進捗を保ったままデッキ内容だけを安全に更新できます！
 
 ---
 
