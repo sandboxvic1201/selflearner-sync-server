@@ -24,7 +24,7 @@
 
 > [!NOTE]
 > **Do I need this server?**
-> **No — most users don't!** The **SelfLearner** iOS app already ships with built-in **iCloud Sync**, offline 25,000+ Word & 10,000+ Phrase databases, Kokoro neural audio packs, and 5 UI languages out of the box.
+> **No — most users don't!** The **SelfLearner** iOS app already ships in English out of the box with built-in **iCloud Sync**, offline 25,000+ Word & 10,000+ Phrase databases, Kokoro neural audio packs, and 1-tap downloadable language packs (Traditional Chinese, Simplified Chinese, Japanese, Korean).
 > Run this optional server only if you want to **self-host** your own spaced-repetition progress, multi-user family/study-group accounts, custom decks, or `.apkg` / Google Sheets imports on your home Mac, Linux box, Raspberry Pi, NAS, or personal VPS.
 
 ---

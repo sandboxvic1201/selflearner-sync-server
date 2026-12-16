@@ -121,13 +121,13 @@ Go to **Settings → Language & Region** to pick your preferred learning mode:
 
 | Mode | Region Variants | Delivery | Coverage |
 |---|---|---|---|
-| **English Only** | `en-US`, `en-GB` | Built-in | 100% UI + pure English definitions (zero native-language leaks) |
-| **English + 繁體中文** | `zh-Hant-TW`, `zh-Hant-HK` | Built-in | 100% UI + 25,139 words + 10,185 phrases |
+| **English Only (Default)** | `en-US`, `en-GB` | Built-in | 100% UI + pure English definitions (zero native-language leaks) |
+| **English + 繁體中文** | `zh-Hant-TW`, `zh-Hant-HK` | 1-tap Cloud Pack (`~2.4 MB`) | 100% UI + 25,139 words + 10,185 phrases |
 | **English + 简体中文** | `zh-Hans-CN`, `zh-Hans-SG` | 1-tap Cloud Pack (`~2.4 MB`) | 100% UI + 25,139 words + 10,185 phrases |
 | **English + 日本語** | `ja-JP` | 1-tap Cloud Pack (`~2.6 MB`) | 100% UI + 25,139 words + 10,185 phrases |
 | **English + 한국어** | `ko-KR` | 1-tap Cloud Pack (`~2.4 MB`) | 100% UI + 25,139 words + 10,185 phrases |
 
-> Dynamic language packs keep the App Store download lean while giving you 100% offline translations for every single card and UI screen once downloaded.
+> SelfLearner ships in **English by default** to keep the App Store install lean worldwide. All 4 bilingual packs (Traditional Chinese, Simplified Chinese, Japanese, and Korean) download in one tap and work 100% offline afterward.
 
 ---
 
