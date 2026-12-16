@@ -12,6 +12,8 @@
 
 [English](README.md) · [繁體中文](README.zh-TW.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · **한국어**
 
+📱 **SelfLearner iOS 앱 사용 가이드**：[English](docs/APP_GUIDE.md) · [繁體中文](docs/APP_GUIDE.zh-TW.md) · [简体中文](docs/APP_GUIDE.zh-CN.md) · [日本語](docs/APP_GUIDE.ja.md) · [**한국어**](docs/APP_GUIDE.ko.md)
+
 <br/>
 
 <img src="docs/images/hero-architecture.jpg" alt="SelfLearner Sync Server 아키텍처 다이어그램" width="100%"/>
