@@ -216,11 +216,18 @@ def xlsx_bytes_to_tab_csv(xlsx_bytes: bytes, tab_name: str | None = None) -> tup
         if total_xml_est > MAX_XLSX_UNCOMPRESSED_BYTES:
             raise ValueError("XLSX archive uncompressed size exceeds limit")
 
-        def _read_zip_limited(name: str, limit: int = MAX_XLSX_UNCOMPRESSED_BYTES) -> bytes:
+        remaining_bytes = MAX_XLSX_UNCOMPRESSED_BYTES
+
+        def _read_zip_limited(name: str, limit: int | None = None) -> bytes:
+            nonlocal remaining_bytes
+            cap = remaining_bytes if limit is None else min(limit, remaining_bytes)
+            if cap < 0:
+                raise ValueError("XLSX archive uncompressed size exceeds limit")
             with zf.open(name, "r") as src:
-                buf = src.read(limit + 1)
-            if len(buf) > limit:
+                buf = src.read(cap + 1)
+            if len(buf) > cap:
                 raise ValueError(f"XLSX member {name!r} exceeds size limit")
+            remaining_bytes -= len(buf)
             return buf
 
         wb_xml = _safe_xml_fromstring(_read_zip_limited("xl/workbook.xml"))
@@ -278,7 +285,15 @@ def xlsx_bytes_to_tab_csv(xlsx_bytes: bytes, tab_name: str | None = None) -> tup
             for c_el in row_el.findall(f"{{{ns_main}}}c"):
                 ref = c_el.attrib.get("r", "")
                 m_col = COL_REF_RE.match(ref)
-                col_idx = _col_letters_to_idx(m_col.group(1)) if m_col else len(row_vals)
+                if m_col:
+                    col_letters = m_col.group(1)
+                    if len(col_letters) > 4:
+                        raise ValueError("XLSX column index exceeds maximum (16384)")
+                    col_idx = _col_letters_to_idx(col_letters)
+                else:
+                    col_idx = len(row_vals)
+                if col_idx > 16384:
+                    raise ValueError("XLSX column index exceeds maximum (16384)")
                 while len(row_vals) <= col_idx:
                     row_vals.append("")
 
@@ -622,8 +637,8 @@ def create_or_update_training_list_deck(
     parsed = parse_and_match_training_csv(csv_text, word_db_path=word_db_path, lemmas_path=lemmas_path)
     source_ids = parsed["wordIds"]
     resolved_id = make_deck_slug(title, deck_id)
-    if resolved_id in {"gsat_level3", "en_freq_20k"}:
-        raise ValueError("Cannot overwrite system-protected deck")
+    if resolved_id in {"gsat_level3", "en_freq_20k", "en_phrases_10k"} or resolved_id.endswith(("_priority", "_lemmas")):
+        raise ValueError("Cannot overwrite system-protected or reserved deck")
 
     final_sheet_url = (google_sheet_url or "").strip() or None
     if final_sheet_url and sheet_tab and "sheet=" not in final_sheet_url:

@@ -23,13 +23,16 @@ from pathlib import Path
 DATA_DIR = Path(os.environ.get('SELFLEARNER_DATA_DIR', str(Path(__file__).resolve().parent))).resolve()
 USER_DIR = DATA_DIR / 'user'
 USERNAME_RE = re.compile(r'^[a-z0-9_-]{1,32}$')
+RESERVED_USERNAMES = frozenset({
+    'user', 'users', 'decks', 'audio', 'config', 'tests',
+    'api', 'selflearner', 'healthz', 'static',
+})
 DEFAULT_USERS = ['admin']
 
-PBKDF2_ITERATIONS = 260_000
+PBKDF2_ITERATIONS = 600_000
 MIN_PASSWORD_LEN = 6
 MAX_PASSWORD_LEN = 128
 MAX_SESSION_TOKENS = 10
-_DUMMY_PASSWORD_SALT = b'selflearner_dummy_salt_v1'
 
 _DEFAULT_TOKENS_PATH = (
     (DATA_DIR / 'config' / 'tokens.json')
@@ -54,7 +57,13 @@ def get_tokens_path() -> Path:
 
 def parse_admin_users(raw: str | None = None) -> set[str]:
     val = raw if raw is not None else os.environ.get('SELFLEARNER_ADMIN_USERS', 'admin')
-    parsed = {u.strip().lower() for u in val.split(',') if u.strip()}
+    parsed = {
+        clean
+        for u in val.split(',')
+        if (clean := u.strip().lower())
+        and USERNAME_RE.match(clean)
+        and clean not in RESERVED_USERNAMES
+    }
     return parsed or {'admin'}
 
 
@@ -68,6 +77,8 @@ def validate_username(name: str) -> str:
         raise ValueError(
             f"Invalid username '{name}'. Must match ^[a-z0-9_-]{{1,32}}$."
         )
+    if clean in RESERVED_USERNAMES:
+        raise ValueError(f"Reserved username '{clean}' is not allowed.")
     return clean
 
 
@@ -183,7 +194,7 @@ def verify_password(password: str, encoded_hash: str) -> bool:
 
 
 def _dummy_password_work() -> None:
-    hashlib.pbkdf2_hmac('sha256', b'dummy-password', _DUMMY_PASSWORD_SALT, PBKDF2_ITERATIONS)
+    hashlib.pbkdf2_hmac('sha256', b'dummy-password', secrets.token_bytes(16), PBKDF2_ITERATIONS)
 
 
 def issue_user_token(
@@ -483,7 +494,7 @@ def add_user(username: str, exist_ok: bool = False) -> dict:
         data = json.loads(user_file.read_text(encoding='utf-8'))
     else:
         data = create_empty_state(username)
-        write_json_atomic(user_file, data)
+        write_json_atomic(user_file, data, mode=0o600)
     ensure_redirect_page(username)
     return data
 
@@ -537,7 +548,7 @@ def cmd_reset(args: argparse.Namespace) -> int:
             print(f"Error: User '{username}' does not exist.", file=sys.stderr)
             return 1
         data = create_empty_state(username)
-        write_json_atomic(user_file, data)
+        write_json_atomic(user_file, data, mode=0o600)
         print(f"[reset] Reset progress for '{username}' -> {user_file}")
         return 0
     except Exception as exc:

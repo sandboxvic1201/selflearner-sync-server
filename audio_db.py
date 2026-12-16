@@ -449,13 +449,21 @@ def _resolve_deck_audio_path(raw_url: str) -> tuple[Path | None, str]:
     if not raw_url:
         return None, ""
     parsed = urllib.parse.urlparse(raw_url)
-    rel = parsed.path.lstrip("/")
-    if not rel:
+    rel = urllib.parse.unquote(parsed.path).lstrip("/")
+    if not rel or "\x00" in rel or "\\" in rel:
+        return None, ""
+    if any(part == ".." for part in rel.split("/")):
         return None, ""
     qs = urllib.parse.parse_qs(parsed.query)
     v = (qs.get("v") or [""])[0].lower()
-    p = DATA_DIR / rel
-    return (p if p.exists() else None), v
+    data_root = DATA_DIR.resolve()
+    try:
+        resolved = (data_root / rel).resolve()
+    except OSError:
+        return None, ""
+    if not resolved.is_relative_to(data_root):
+        return None, ""
+    return (resolved if resolved.is_file() else None), v
 
 
 def bootstrap_from_existing_decks(verbose: bool = True) -> dict[str, Any]:

@@ -51,6 +51,8 @@ APKG_MEDIA_DIR_PATH = Path(APKG_MEDIA_DIR)
 
 MAX_APKG_UPLOAD_BYTES = 250 * 1024 * 1024  # 250 MB streaming upload cap
 MAX_APKG_UNCOMPRESSED_BYTES = 500 * 1024 * 1024  # 500 MB cumulative zip/zstd cap
+MAX_APKG_CARDS = 100_000
+APKG_SQLITE_TIMEOUT_SEC: float = 15.0
 ZSTD_DECOMPRESS_TIMEOUT_SEC: float = 60.0
 MAX_JSON_BODY_BYTES = 4 * 1024 * 1024  # 4 MB JSON payload cap
 MAX_WORDS_PER_REQUEST = 200
@@ -90,12 +92,19 @@ ALLOWED_HOSTS = set(_INITIAL_ALLOWED_HOSTS)
 _MDNS_LOCAL_RE = re.compile(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.local$')
 
 SYSTEM_PROTECTED_DECKS = {'gsat_level3', 'en_freq_20k', 'en_phrases_10k'}
+_RESERVED_DECK_SUFFIXES = ('_priority', '_lemmas')
 REFERENCE_SOURCE_DECKS = {'en_freq_20k', 'en_phrases_10k'}
+_DEFAULT_TRUSTED_PROXIES = '127.0.0.1,::1,::ffff:127.0.0.1'
+_INITIAL_TRUSTED_PROXIES = os.environ.get('SELFLEARNER_TRUSTED_PROXIES', _DEFAULT_TRUSTED_PROXIES)
+SELFLEARNER_TRUSTED_PROXIES = _INITIAL_TRUSTED_PROXIES
+_INITIAL_TRUST_CF_HEADER = os.environ.get('SELFLEARNER_TRUST_CF_HEADER', '0')
+SELFLEARNER_TRUST_CF_HEADER = _INITIAL_TRUST_CF_HEADER
 HOST = os.environ.get('SELFLEARNER_HOST', '127.0.0.1').strip() or '127.0.0.1'
 PORT = int(os.environ.get('SELFLEARNER_PORT', '8091'))
 
 USER_LOCKS: dict[str, threading.Lock] = {}
 DECK_LOCKS: dict[str, threading.RLock] = {}
+_DECK_CREATE_LOCK = threading.Lock()
 ENRICH_PROCS: dict[str, subprocess.Popen] = {}
 ENRICH_UNIT_PROC: tuple[int, subprocess.Popen] | None = None
 LOCKS_GUARD = threading.Lock()
@@ -104,14 +113,18 @@ _FREQ20K_FLOCK_STATE = threading.local()
 _TOKENS_CACHE_LOCK = threading.Lock()
 _TOKENS_CACHE: dict[str, object] = {'key': None, 'entries': []}
 _RATE_LIMIT_LOCK = threading.Lock()
+_LOGIN_RATE_LOCK = threading.Lock()
 _PREPARE_AUDIO_TIMESTAMPS: dict[str, deque] = {}
 _SUGGEST_SENSES_TIMESTAMPS: dict[str, deque] = {}
 _DAILY_ENRICH_COUNTS: dict[tuple[str, str], int] = {}
 LOGIN_WINDOW_SEC = 300.0
 LOGIN_MAX_PER_IP_USER_5MIN = 10
 LOGIN_MAX_PER_IP_5MIN = 25
-_LOGIN_ATTEMPTS_IP_USER: dict[tuple[str, str], deque] = {}
-_LOGIN_ATTEMPTS_IP: dict[str, deque] = {}
+LOGIN_MAX_PER_USER_5MIN = 30
+MAX_TRACKED_IPS = 10_000
+_LOGIN_ATTEMPTS_IP_USER: OrderedDict[tuple[str, str], deque] = OrderedDict()
+_LOGIN_ATTEMPTS_IP: OrderedDict[str, deque] = OrderedDict()
+_LOGIN_ATTEMPTS_USER: OrderedDict[str, deque] = OrderedDict()
 _DECK_CACHE_LOCK = threading.Lock()
 _DECK_CACHE: OrderedDict = OrderedDict()
 _DECK_CACHE_MAX = 512
@@ -372,56 +385,147 @@ def spawn_unit_enrichment(unit_num: int) -> bool:
         return True
 
 
+def _is_reserved_deck_id(deck_id: str) -> bool:
+    clean = (deck_id or '').strip().lower()
+    return clean in SYSTEM_PROTECTED_DECKS or clean.endswith(_RESERVED_DECK_SUFFIXES)
+
+
+def _get_trusted_proxies_raw() -> str:
+    if SELFLEARNER_TRUSTED_PROXIES != _INITIAL_TRUSTED_PROXIES:
+        return str(SELFLEARNER_TRUSTED_PROXIES)
+    return os.environ.get('SELFLEARNER_TRUSTED_PROXIES', _DEFAULT_TRUSTED_PROXIES)
+
+
+def _trust_cf_header() -> bool:
+    if SELFLEARNER_TRUST_CF_HEADER != _INITIAL_TRUST_CF_HEADER:
+        return str(SELFLEARNER_TRUST_CF_HEADER).strip() == '1'
+    return os.environ.get('SELFLEARNER_TRUST_CF_HEADER', '0').strip() == '1'
+
+
+def _parse_ip_normalized(raw_ip: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    s = (raw_ip or '').strip()
+    if not s:
+        return None
+    if s.startswith('[') and ']' in s:
+        s = s[1 : s.index(']')]
+    if '%' in s:
+        s = s.split('%', 1)[0]
+    try:
+        ip_obj = ipaddress.ip_address(s)
+    except ValueError:
+        return None
+    if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
+        return ip_obj.ipv4_mapped
+    return ip_obj
+
+
+def _canonicalize_client_ip(raw_ip: str) -> str:
+    ip_obj = _parse_ip_normalized(raw_ip)
+    if ip_obj is None:
+        cleaned = (raw_ip or '').strip()[:64]
+        return cleaned or 'unknown'
+    if isinstance(ip_obj, ipaddress.IPv6Address):
+        return str(ipaddress.IPv6Network((ip_obj, 64), strict=False))
+    return str(ip_obj)
+
+
+def _get_trusted_proxy_networks() -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
+    raw = _get_trusted_proxies_raw()
+    nets: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+    for part in raw.split(','):
+        item = part.strip()
+        if not item:
+            continue
+        if '/' in item:
+            try:
+                nets.append(ipaddress.ip_network(item, strict=False))
+            except ValueError:
+                continue
+        else:
+            ip_obj = _parse_ip_normalized(item)
+            if ip_obj is not None:
+                prefix = 32 if isinstance(ip_obj, ipaddress.IPv4Address) else 128
+                nets.append(ipaddress.ip_network((ip_obj, prefix), strict=False))
+    return nets
+
+
+def _is_trusted_proxy(raw_ip: str, trusted_nets: list[ipaddress.IPv4Network | ipaddress.IPv6Network]) -> bool:
+    ip_obj = _parse_ip_normalized(raw_ip)
+    if ip_obj is None:
+        return False
+    return any(ip_obj in net for net in trusted_nets)
+
+
 def _extract_client_ip(handler: BaseHTTPRequestHandler) -> str:
     peer_ip = (handler.client_address[0] or '').strip() if handler.client_address else ''
-    # Only trust proxy-forwarded client IP headers when connected from local reverse proxy.
-    if peer_ip in ('127.0.0.1', '::1'):
-        for hdr in ('CF-Connecting-IP', 'True-Client-IP', 'X-Real-IP'):
-            val = (handler.headers.get(hdr) or '').strip()
-            if val:
-                return val[:64]
-        xff = (handler.headers.get('X-Forwarded-For') or '').strip()
-        if xff:
-            first = xff.split(',', 1)[0].strip()
-            if first:
-                return first[:64]
-    return peer_ip[:64] or 'unknown'
+    trusted_nets = _get_trusted_proxy_networks()
+    if _is_trusted_proxy(peer_ip, trusted_nets):
+        if _trust_cf_header():
+            for hdr in ('CF-Connecting-IP', 'True-Client-IP'):
+                val = (handler.headers.get(hdr) or '').strip()
+                if val and _parse_ip_normalized(val) is not None:
+                    return _canonicalize_client_ip(val)
+        x_real = (handler.headers.get('X-Real-IP') or '').strip()
+        if x_real and _parse_ip_normalized(x_real) is not None:
+            return _canonicalize_client_ip(x_real)
+        if hasattr(handler.headers, 'get_all'):
+            xff_vals = handler.headers.get_all('X-Forwarded-For') or []
+        else:
+            raw_xff = handler.headers.get('X-Forwarded-For')
+            xff_vals = [raw_xff] if raw_xff else []
+        if xff_vals:
+            parts = [p.strip() for raw_hdr in xff_vals for p in str(raw_hdr).split(',') if p.strip()]
+            valid_parts = [p for p in parts if _parse_ip_normalized(p) is not None]
+            for cand in reversed(valid_parts):
+                if not _is_trusted_proxy(cand, trusted_nets):
+                    return _canonicalize_client_ip(cand)
+            if valid_parts:
+                return _canonicalize_client_ip(valid_parts[0])
+    return _canonicalize_client_ip(peer_ip)
+
+
+def _get_rate_deque_lru(store: OrderedDict, key: object, cutoff: float, cap: int) -> deque:
+    dq = store.get(key)
+    if dq is not None:
+        store.move_to_end(key)
+    else:
+        for _ in range(min(32, len(store))):
+            oldest_k, oldest_dq = next(iter(store.items()))
+            if not oldest_dq or oldest_dq[-1] < cutoff:
+                store.pop(oldest_k, None)
+            else:
+                break
+        while len(store) >= cap:
+            store.popitem(last=False)
+        dq = deque()
+        store[key] = dq
+    while dq and dq[0] < cutoff:
+        dq.popleft()
+    return dq
 
 
 def _check_login_rate_limit(client_ip: str, username: str) -> bool:
     """Return True if login attempt is under sliding-window rate limits, else False."""
     now = time.monotonic()
     cutoff = now - LOGIN_WINDOW_SEC
-    ip_key = (client_ip or 'unknown').strip() or 'unknown'
-    pair_key = (ip_key, (username or '').strip().lower()[:32])
-    with _RATE_LIMIT_LOCK:
-        # Prune stale keys periodically to bound memory
-        if len(_LOGIN_ATTEMPTS_IP) > 256:
-            for k in list(_LOGIN_ATTEMPTS_IP.keys()):
-                dq_k = _LOGIN_ATTEMPTS_IP[k]
-                while dq_k and dq_k[0] < cutoff:
-                    dq_k.popleft()
-                if not dq_k:
-                    _LOGIN_ATTEMPTS_IP.pop(k, None)
-        if len(_LOGIN_ATTEMPTS_IP_USER) > 512:
-            for k in list(_LOGIN_ATTEMPTS_IP_USER.keys()):
-                dq_k = _LOGIN_ATTEMPTS_IP_USER[k]
-                while dq_k and dq_k[0] < cutoff:
-                    dq_k.popleft()
-                if not dq_k:
-                    _LOGIN_ATTEMPTS_IP_USER.pop(k, None)
+    ip_key = _canonicalize_client_ip(client_ip)
+    user_key = (username or '').strip().lower()[:32]
+    pair_key = (ip_key, user_key)
+    with _LOGIN_RATE_LOCK:
+        dq_ip = _get_rate_deque_lru(_LOGIN_ATTEMPTS_IP, ip_key, cutoff, MAX_TRACKED_IPS)
+        dq_pair = _get_rate_deque_lru(_LOGIN_ATTEMPTS_IP_USER, pair_key, cutoff, MAX_TRACKED_IPS)
+        dq_user = _get_rate_deque_lru(_LOGIN_ATTEMPTS_USER, user_key, cutoff, MAX_TRACKED_IPS) if user_key else None
 
-        dq_ip = _LOGIN_ATTEMPTS_IP.setdefault(ip_key, deque())
-        while dq_ip and dq_ip[0] < cutoff:
-            dq_ip.popleft()
-        dq_pair = _LOGIN_ATTEMPTS_IP_USER.setdefault(pair_key, deque())
-        while dq_pair and dq_pair[0] < cutoff:
-            dq_pair.popleft()
-
-        if len(dq_ip) >= LOGIN_MAX_PER_IP_5MIN or len(dq_pair) >= LOGIN_MAX_PER_IP_USER_5MIN:
+        if (
+            len(dq_ip) >= LOGIN_MAX_PER_IP_5MIN
+            or len(dq_pair) >= LOGIN_MAX_PER_IP_USER_5MIN
+            or (dq_user is not None and len(dq_user) >= LOGIN_MAX_PER_USER_5MIN)
+        ):
             return False
         dq_ip.append(now)
         dq_pair.append(now)
+        if dq_user is not None:
+            dq_user.append(now)
         return True
 
 
@@ -949,11 +1053,17 @@ def _normalize_deck_title(title: str) -> str:
     return re.sub(r'\s+', ' ', str(title or '').strip()).casefold()
 
 
-def find_deck_by_title(title: str, exclude_deck_id: str | None = None) -> dict | None:
+def find_deck_by_title(
+    title: str,
+    exclude_deck_id: str | None = None,
+    *,
+    owner: str | None = None,
+) -> dict | None:
     target = _normalize_deck_title(title)
     if not target or not DECKS_DIR.exists():
         return None
     excl = (exclude_deck_id or '').strip().lower()
+    owner_norm = (owner or '').strip().lower() or None
     for p in _iter_deck_json_files():
         did = p.stem.lower()
         if excl and did == excl:
@@ -961,6 +1071,11 @@ def find_deck_by_title(title: str, exclude_deck_id: str | None = None) -> dict |
         meta = _get_cached_deck_meta(p, default_id=p.stem)
         if not meta:
             continue
+        if owner_norm is not None:
+            vis = str(meta.get('visibility') or 'shared').strip().lower()
+            deck_owner = str(meta.get('owner') or _default_owner()).strip().lower()
+            if vis == 'private' and deck_owner != owner_norm:
+                continue
         if meta['title_norm'] == target:
             return {'id': str(meta['id']), 'title': str(meta['title'])}
     return None
@@ -968,7 +1083,7 @@ def find_deck_by_title(title: str, exclude_deck_id: str | None = None) -> dict |
 
 def make_deck_slug(title: str, custom_id: str = '') -> str:
     cand = re.sub(r'[^a-z0-9_-]+', '_', (custom_id or title).strip().lower()).strip('_-')
-    if cand and cand not in SYSTEM_PROTECTED_DECKS and DECK_ID_RE.match(cand):
+    if cand and not _is_reserved_deck_id(cand) and DECK_ID_RE.match(cand):
         if not (DECKS_DIR / f'{cand}.json').exists():
             return cand
         return f'{cand[:28]}_{int(time.time())}_{secrets.token_hex(2)}'
@@ -1527,17 +1642,18 @@ def make_guid(wid: str, seed: str = 'gsat-l3-liveabc') -> str:
     return ''.join(out)
 
 
-def build_package_word_lookup() -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
-    guid_to_wid, audio_to_wid, sfld_to_wids = build_package_word_lookup_multi()
+def build_package_word_lookup(username: str | None = None) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
+    guid_to_wid, audio_to_wid, sfld_to_wids = build_package_word_lookup_multi(username=username)
     sfld_to_wid = {k: v[0] for k, v in sfld_to_wids.items() if v}
     return guid_to_wid, audio_to_wid, sfld_to_wid
 
 
-def build_package_word_lookup_multi() -> tuple[dict[str, str], dict[str, str], dict[str, list[str]]]:
+def build_package_word_lookup_multi(username: str | None = None) -> tuple[dict[str, str], dict[str, str], dict[str, list[str]]]:
     """Build lookup maps from external GUID / audio filename / headword to all matching word IDs."""
     guid_to_wid: dict[str, str] = {}
     audio_to_wid: dict[str, str] = {}
     sfld_to_wids: dict[str, list[str]] = {}
+    user_norm = (username or '').strip().lower() or None
 
     decks: list[tuple[str, dict]] = []
     try:
@@ -1551,6 +1667,9 @@ def build_package_word_lookup_multi() -> tuple[dict[str, str], dict[str, str], d
         try:
             with get_deck_lock(p.stem):
                 d = json.loads(p.read_text(encoding='utf-8'))
+            if user_norm is not None:
+                if _deck_visibility(d) == 'private' and _deck_owner(d) != user_norm:
+                    continue
             decks.append((p.stem, d))
         except Exception:
             continue
@@ -1715,7 +1834,7 @@ def _parse_apkg_note_fields(field_names: list[str], raw_fields: list[str], fallb
 
 def _slugify_deck_id(title: str) -> str:
     cand = re.sub(r'[^a-z0-9_-]+', '_', (title or '').strip().lower()).strip('_-')
-    if not cand or cand in SYSTEM_PROTECTED_DECKS:
+    if not cand or _is_reserved_deck_id(cand):
         return f'pkg_{hashlib.sha1((title or "deck").encode("utf-8"), usedforsecurity=False).hexdigest()[:10]}'
     return cand[:44]
 
@@ -1880,11 +1999,11 @@ def _extract_zip_member_to_path(
 
 def _resolve_apkg_target_deck_id(root_title: str, username: str) -> str:
     """Resolve target deck_id for APKG import; NEVER overwrite protected or other users' decks."""
-    dup_title = find_deck_by_title(root_title)
+    dup_title = find_deck_by_title(root_title, owner=username)
     if dup_title:
         cand_id = str(dup_title['id']).strip().lower()
         cand_path = DECKS_DIR / f'{cand_id}.json'
-        if cand_id not in SYSTEM_PROTECTED_DECKS and cand_path.is_file():
+        if not _is_reserved_deck_id(cand_id) and cand_path.is_file():
             try:
                 existing = json.loads(cand_path.read_text(encoding='utf-8'))
                 if not existing.get('isBuiltin') and _deck_owner(existing) == username:
@@ -1892,7 +2011,7 @@ def _resolve_apkg_target_deck_id(root_title: str, username: str) -> str:
             except Exception:
                 pass
     base_slug = _slugify_deck_id(root_title)
-    if base_slug not in SYSTEM_PROTECTED_DECKS:
+    if not _is_reserved_deck_id(base_slug):
         cand_path = DECKS_DIR / f'{base_slug}.json'
         if not cand_path.exists():
             return base_slug
@@ -1924,7 +2043,7 @@ def import_apkg_progress_for_user_file(
     if not pkg_path.exists() or pkg_path.stat().st_size < 64:
         raise ValueError('上傳的 .apkg 檔案為空或格式不完整')
 
-    guid_to_wid, audio_to_wid, sfld_to_wids = build_package_word_lookup_multi()
+    guid_to_wid, audio_to_wid, sfld_to_wids = build_package_word_lookup_multi(username=username)
     wid_to_word: dict[str, str] = {}
     for w_norm, wids_list in sfld_to_wids.items():
         for w_id in wids_list:
@@ -1994,98 +2113,101 @@ def import_apkg_progress_for_user_file(
                 zstd_members.sort(reverse=True)
                 zstd_member = zstd_members[0][2]
                 compressed = tmp_path / 'collection.zst'
-                _extract_zip_member_to_path(zf, zstd_member, compressed, uncompressed_budget)
-                zstd_bin = '/opt/homebrew/bin/zstd'
-                if not Path(zstd_bin).exists():
-                    zstd_bin = 'zstd'
-                with tempfile.TemporaryFile() as err_file:
-                    try:
-                        popen_ctx = subprocess.Popen(
-                            [zstd_bin, '-d', '-q', '-c', str(compressed)],
-                            stdout=subprocess.PIPE,
-                            stderr=err_file,
-                        )
-                    except FileNotFoundError as exc:
-                        db_path.unlink(missing_ok=True)
-                        raise ValueError('系統缺少 zstd 工具，無法解壓 Zstd 壓縮資料庫') from exc
-
-                    with popen_ctx as proc:
-                        timed_out = [False]
-
-                        def _kill_on_timeout() -> None:
-                            timed_out[0] = True
-                            try:
-                                proc.kill()
-                            except Exception:
-                                pass
-
-                        timer = threading.Timer(float(ZSTD_DECOMPRESS_TIMEOUT_SEC), _kill_on_timeout)
-                        timer.daemon = True
-                        timer.start()
+                try:
+                    _extract_zip_member_to_path(zf, zstd_member, compressed, uncompressed_budget)
+                    zstd_bin = '/opt/homebrew/bin/zstd'
+                    if not Path(zstd_bin).exists():
+                        zstd_bin = 'zstd'
+                    with tempfile.TemporaryFile() as err_file:
                         try:
-                            if proc.stdout is None:
-                                raise ValueError('無法讀取 Zstd 資料庫解壓串流')
-                            with db_path.open('wb') as dst:
-                                while True:
-                                    chunk = proc.stdout.read(1024 * 1024)
-                                    if not chunk:
-                                        break
-                                    uncompressed_budget[0] -= len(chunk)
-                                    if uncompressed_budget[0] < 0:
-                                        proc.kill()
-                                        try:
-                                            proc.stdout.close()
-                                        except Exception:
-                                            pass
-                                        try:
-                                            proc.wait(timeout=5.0)
-                                        except subprocess.TimeoutExpired:
-                                            pass
-                                        raise ValueError('Zstd 資料庫解壓大小超過 500 MB 上限')
-                                    dst.write(chunk)
-                            if timed_out[0]:
-                                try:
-                                    proc.kill()
-                                    if proc.stdout is not None:
-                                        proc.stdout.close()
-                                    proc.wait(timeout=5.0)
-                                except Exception:
-                                    pass
-                                raise ValueError('解壓 Zstd 資料庫逾時')
-                            try:
-                                rc = proc.wait(timeout=max(1.0, float(ZSTD_DECOMPRESS_TIMEOUT_SEC)))
-                            except subprocess.TimeoutExpired as exc:
+                            popen_ctx = subprocess.Popen(
+                                [zstd_bin, '-d', '-q', '-c', str(compressed)],
+                                stdout=subprocess.PIPE,
+                                stderr=err_file,
+                            )
+                        except FileNotFoundError as exc:
+                            db_path.unlink(missing_ok=True)
+                            raise ValueError('系統缺少 zstd 工具，無法解壓 Zstd 壓縮資料庫') from exc
+
+                        with popen_ctx as proc:
+                            timed_out = [False]
+
+                            def _kill_on_timeout() -> None:
                                 timed_out[0] = True
                                 try:
                                     proc.kill()
-                                    if proc.stdout is not None:
-                                        proc.stdout.close()
-                                    proc.wait(timeout=5.0)
                                 except Exception:
                                     pass
-                                raise ValueError('解壓 Zstd 資料庫逾時') from exc
-                            if timed_out[0]:
-                                raise ValueError('解壓 Zstd 資料庫逾時')
-                            err_file.seek(0)
-                            err_bytes = err_file.read(4096)
-                            if rc != 0 or not db_path.exists():
-                                err_txt = err_bytes.decode('utf-8', errors='ignore').strip()
-                                print(f'[import_apkg] zstd failed rc={rc}: {err_txt[:300]}', file=sys.stderr, flush=True)
-                                raise ValueError('解壓 Zstd 資料庫失敗')
-                        except ValueError:
-                            db_path.unlink(missing_ok=True)
-                            raise
-                        except Exception as exc:
+
+                            timer = threading.Timer(float(ZSTD_DECOMPRESS_TIMEOUT_SEC), _kill_on_timeout)
+                            timer.daemon = True
+                            timer.start()
                             try:
-                                proc.kill()
-                                proc.wait()
-                            except Exception:
-                                pass
-                            db_path.unlink(missing_ok=True)
-                            print(f'[import_apkg] zstd exception: {exc}', file=sys.stderr, flush=True)
-                            raise ValueError('解壓 Zstd 資料庫失敗') from exc
-                        finally:
-                            timer.cancel()
+                                if proc.stdout is None:
+                                    raise ValueError('無法讀取 Zstd 資料庫解壓串流')
+                                with db_path.open('wb') as dst:
+                                    while True:
+                                        chunk = proc.stdout.read(1024 * 1024)
+                                        if not chunk:
+                                            break
+                                        uncompressed_budget[0] -= len(chunk)
+                                        if uncompressed_budget[0] < 0:
+                                            proc.kill()
+                                            try:
+                                                proc.stdout.close()
+                                            except Exception:
+                                                pass
+                                            try:
+                                                proc.wait(timeout=5.0)
+                                            except subprocess.TimeoutExpired:
+                                                pass
+                                            raise ValueError('Zstd 資料庫解壓大小超過 500 MB 上限')
+                                        dst.write(chunk)
+                                if timed_out[0]:
+                                    try:
+                                        proc.kill()
+                                        if proc.stdout is not None:
+                                            proc.stdout.close()
+                                        proc.wait(timeout=5.0)
+                                    except Exception:
+                                        pass
+                                    raise ValueError('解壓 Zstd 資料庫逾時')
+                                try:
+                                    rc = proc.wait(timeout=max(1.0, float(ZSTD_DECOMPRESS_TIMEOUT_SEC)))
+                                except subprocess.TimeoutExpired as exc:
+                                    timed_out[0] = True
+                                    try:
+                                        proc.kill()
+                                        if proc.stdout is not None:
+                                            proc.stdout.close()
+                                        proc.wait(timeout=5.0)
+                                    except Exception:
+                                        pass
+                                    raise ValueError('解壓 Zstd 資料庫逾時') from exc
+                                if timed_out[0]:
+                                    raise ValueError('解壓 Zstd 資料庫逾時')
+                                err_file.seek(0)
+                                err_bytes = err_file.read(4096)
+                                if rc != 0 or not db_path.exists():
+                                    err_txt = err_bytes.decode('utf-8', errors='ignore').strip()
+                                    print(f'[import_apkg] zstd failed rc={rc}: {err_txt[:300]}', file=sys.stderr, flush=True)
+                                    raise ValueError('解壓 Zstd 資料庫失敗')
+                            except ValueError:
+                                db_path.unlink(missing_ok=True)
+                                raise
+                            except Exception as exc:
+                                try:
+                                    proc.kill()
+                                    proc.wait()
+                                except Exception:
+                                    pass
+                                db_path.unlink(missing_ok=True)
+                                print(f'[import_apkg] zstd exception: {exc}', file=sys.stderr, flush=True)
+                                raise ValueError('解壓 Zstd 資料庫失敗') from exc
+                            finally:
+                                timer.cancel()
+                finally:
+                    compressed.unlink(missing_ok=True)
             elif sqlite_members:
                 sqlite_members.sort(reverse=True)
                 _extract_zip_member_to_path(zf, sqlite_members[0][2], db_path, uncompressed_budget)
@@ -2094,6 +2216,27 @@ def import_apkg_progress_for_user_file(
 
             conn = sqlite3.connect(str(db_path))
             try:
+                sqlite_deadline = time.monotonic() + float(APKG_SQLITE_TIMEOUT_SEC)
+                conn.set_progress_handler(lambda: 1 if time.monotonic() > sqlite_deadline else 0, 10_000)
+                try:
+                    conn.execute('PRAGMA query_only = ON')
+                    conn.execute('PRAGMA trusted_schema = OFF')
+                except sqlite3.OperationalError:
+                    pass
+
+                master_rows = conn.execute(
+                    "SELECT name, type, COALESCE(sql, '') FROM sqlite_master "
+                    "WHERE name IN ('col', 'notes', 'cards', 'decks', 'fields', 'revlog')"
+                ).fetchall()
+                real_tables: set[str] = set()
+                for tbl_name, tbl_type, tbl_sql in master_rows:
+                    sql_norm = ' '.join(str(tbl_sql or '').split()).upper()
+                    if tbl_type != 'table' or sql_norm.startswith('CREATE VIRTUAL TABLE'):
+                        raise ValueError(f'資料庫包含不允許的檢視表或虛擬表: {tbl_name}')
+                    real_tables.add(str(tbl_name))
+                if not {'col', 'notes', 'cards'}.issubset(real_tables):
+                    raise ValueError('資料庫缺少必要的 col/notes/cards 資料表')
+
                 row_col = conn.execute('SELECT crt, decks, models FROM col LIMIT 1').fetchone()
                 crt = int(row_col[0]) if row_col and row_col[0] else int(time.time())
                 if row_col and len(row_col) >= 3:
@@ -2114,48 +2257,65 @@ def import_apkg_progress_for_user_file(
                         pass
 
                 # Newer v18 schemas may store decks / fields in dedicated tables instead of col JSON
-                try:
-                    for did_v, dname_v in conn.execute('SELECT id, name FROM decks').fetchall():
-                        if dname_v:
-                            deck_names_by_id[int(did_v)] = str(dname_v).replace('\x1f', '::')
-                except sqlite3.OperationalError:
-                    pass
-                try:
-                    fields_tmp: dict[int, list[tuple[int, str]]] = {}
-                    for ntid_v, ord_v, fname_v in conn.execute('SELECT ntid, ord, name FROM fields ORDER BY ntid, ord').fetchall():
-                        fields_tmp.setdefault(int(ntid_v), []).append((int(ord_v), str(fname_v or '')))
-                    for ntid_v, items in fields_tmp.items():
-                        model_fields_by_id[ntid_v] = [nm for _, nm in sorted(items)]
-                except sqlite3.OperationalError:
-                    pass
+                if 'decks' in real_tables:
+                    try:
+                        for did_v, dname_v in conn.execute('SELECT id, name FROM decks LIMIT 10000').fetchall():
+                            if dname_v:
+                                deck_names_by_id[int(did_v)] = str(dname_v).replace('\x1f', '::')
+                    except sqlite3.OperationalError as exc:
+                        if 'interrupted' in str(exc).lower():
+                            raise ValueError('資料庫查詢逾時') from exc
+                if 'fields' in real_tables:
+                    try:
+                        fields_tmp: dict[int, list[tuple[int, str]]] = {}
+                        for ntid_v, ord_v, fname_v in conn.execute(
+                            'SELECT ntid, ord, name FROM fields ORDER BY ntid, ord LIMIT 10000'
+                        ).fetchall():
+                            fields_tmp.setdefault(int(ntid_v), []).append((int(ord_v), str(fname_v or '')))
+                        for ntid_v, items in fields_tmp.items():
+                            model_fields_by_id[ntid_v] = [nm for _, nm in sorted(items)]
+                    except sqlite3.OperationalError as exc:
+                        if 'interrupted' in str(exc).lower():
+                            raise ValueError('資料庫查詢逾時') from exc
 
                 now_epoch = time.time()
                 revlog_bounds_by_cid: dict[int, tuple[float, float]] = {}
-                try:
-                    for cid_r, max_id_r, min_id_r in conn.execute(
-                        'SELECT cid, MAX(id), MIN(id) FROM revlog GROUP BY cid'
-                    ).fetchall():
-                        max_ep = _normalize_package_epoch(max_id_r, now_epoch)
-                        min_ep = _normalize_package_epoch(min_id_r, now_epoch)
-                        if max_ep is not None:
-                            revlog_bounds_by_cid[int(cid_r)] = (max_ep, min_ep or max_ep)
-                except sqlite3.OperationalError:
-                    pass
+                if 'revlog' in real_tables:
+                    try:
+                        for cid_r, max_id_r, min_id_r in conn.execute(
+                            'SELECT cid, MAX(id), MIN(id) FROM revlog GROUP BY cid LIMIT ?',
+                            (MAX_APKG_CARDS + 1,),
+                        ).fetchall():
+                            max_ep = _normalize_package_epoch(max_id_r, now_epoch)
+                            min_ep = _normalize_package_epoch(min_id_r, now_epoch)
+                            if max_ep is not None:
+                                revlog_bounds_by_cid[int(cid_r)] = (max_ep, min_ep or max_ep)
+                    except sqlite3.OperationalError as exc:
+                        if 'interrupted' in str(exc).lower():
+                            raise ValueError('資料庫查詢逾時') from exc
 
                 try:
                     rows = conn.execute(
                         'SELECT c.nid, c.did, c.type, c.queue, c.due, c.ivl, c.factor, c.reps, c.lapses, c.flags, '
                         'n.guid, n.mid, n.sfld, n.flds, n.tags, c.id, c.mod '
                         'FROM cards c JOIN notes n ON c.nid = n.id '
-                        'ORDER BY c.did, c.id'
+                        'ORDER BY c.did, c.id LIMIT ?',
+                        (MAX_APKG_CARDS + 1,),
                     ).fetchall()
-                except sqlite3.OperationalError:
+                except sqlite3.OperationalError as exc:
+                    if 'interrupted' in str(exc).lower():
+                        raise ValueError('資料庫查詢逾時') from exc
                     rows = conn.execute(
                         'SELECT c.nid, c.did, c.type, c.queue, c.due, c.ivl, c.factor, c.reps, c.lapses, c.flags, '
                         'n.guid, n.mid, n.sfld, n.flds, n.tags, c.id, 0 '
                         'FROM cards c JOIN notes n ON c.nid = n.id '
-                        'ORDER BY c.did, c.id'
+                        'ORDER BY c.did, c.id LIMIT ?',
+                        (MAX_APKG_CARDS + 1,),
                     ).fetchall()
+                if len(rows) > MAX_APKG_CARDS:
+                    raise ValueError(f'卡片數量超過上限 ({MAX_APKG_CARDS})')
+            except sqlite3.DatabaseError as exc:
+                raise ValueError('無效或逾時的 collection SQLite 資料庫') from exc
             finally:
                 conn.close()
 
@@ -2392,6 +2552,12 @@ def import_apkg_progress_for_user_file(
         s = re.sub(r'\s+', ' ', s).strip().lower()
         return s.strip(".,!?;:()[]\"'’`")
 
+    split_child_wid_re = re.compile(r'(_s\d+|_b)$')
+
+    def _select_primary_wids(cands: list[str]) -> list[str]:
+        non_child = [x for x in cands if not split_child_wid_re.search(str(x or ''))]
+        return non_child if non_child else cands
+
     # Merge scheduling for both matched existing notes & newly imported external deck notes
     for nid, did, c_type, queue, due, ivl, factor, reps, lapses, flags, guid, mid, sfld, flds, tags, cid, c_mod in rows:
         wid = guid_to_wid.get(str(guid or '').strip()) or external_nid_to_wid.get(int(nid))
@@ -2420,9 +2586,9 @@ def import_apkg_progress_for_user_file(
         target_wids: list[str] = []
         if wid:
             target_wids.append(wid)
-        # Tier 1: Exact lowercased match
+        # Tier 1: Exact lowercased match (never fan out one imported card's progress onto split _s2/_s3 sense children)
         for cand_word in head_candidates:
-            for matched_sfld_wid in sfld_to_wids.get(cand_word, []):
+            for matched_sfld_wid in _select_primary_wids(sfld_to_wids.get(cand_word, [])):
                 if matched_sfld_wid not in target_wids:
                     target_wids.append(matched_sfld_wid)
         # Tier 2: Diacritic / punctuation-folded match (e.g. "café" -> "cafe", "etc." -> "etc")
@@ -2430,7 +2596,7 @@ def import_apkg_progress_for_user_file(
             for cand_word in head_candidates:
                 folded = _fold_apkg_headword(cand_word)
                 if folded and folded != cand_word:
-                    for matched_sfld_wid in sfld_to_wids.get(folded, []):
+                    for matched_sfld_wid in _select_primary_wids(sfld_to_wids.get(folded, [])):
                         if matched_sfld_wid not in target_wids:
                             target_wids.append(matched_sfld_wid)
         # Tier 3: Lemma fallback (e.g. "afflicted" -> "afflict", "criteria" -> "criterion", "fireworks" -> "firework")
@@ -2441,7 +2607,7 @@ def import_apkg_progress_for_user_file(
                 if lem_wid and (lem_wid in wid_to_word or lem_wid in guid_to_wid.values()):
                     canonical = wid_to_word.get(lem_wid, '')
                     if canonical:
-                        for matched_sfld_wid in sfld_to_wids.get(canonical, []):
+                        for matched_sfld_wid in _select_primary_wids(sfld_to_wids.get(canonical, [])):
                             if matched_sfld_wid not in target_wids:
                                 target_wids.append(matched_sfld_wid)
                     if lem_wid not in target_wids:
@@ -2566,7 +2732,7 @@ def import_apkg_progress_for_user_file(
             },
             'dailyHistory': existing.get('dailyHistory', {}),
         }
-        write_json_atomic(user_file, updated_state, compact=True)
+        write_json_atomic(user_file, updated_state, compact=True, mode=0o600)
 
     return {
         'userState': updated_state,
@@ -2585,7 +2751,7 @@ def import_apkg_progress_for_user_file(
     }
 
 
-def write_json_atomic(path: Path, data: dict, *, compact: bool | None = None) -> None:
+def write_json_atomic(path: Path, data: dict, *, compact: bool | None = None, mode: int | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     words = data.get('words') if isinstance(data, dict) else None
     use_compact = compact if compact is not None else (isinstance(words, list) and len(words) > 1000)
@@ -2593,13 +2759,14 @@ def write_json_atomic(path: Path, data: dict, *, compact: bool | None = None) ->
         encoded = json.dumps(data, ensure_ascii=False, separators=(',', ':'))
     else:
         encoded = json.dumps(data, ensure_ascii=False, indent=2) + '\n'
+    file_mode = mode if mode is not None else (0o600 if path.resolve().parent == USER_DIR.resolve() else 0o644)
 
     def _commit() -> None:
         fd, tmp_name = tempfile.mkstemp(prefix=f'.tmp_{path.stem}_', suffix='.json', dir=str(path.parent))
         try:
             with os.fdopen(fd, 'w', encoding='utf-8') as f:
                 f.write(encoded)
-            os.chmod(tmp_name, 0o644)
+            os.chmod(tmp_name, file_mode)
             os.replace(tmp_name, path)
         finally:
             if os.path.exists(tmp_name):
@@ -2617,7 +2784,7 @@ def write_json_atomic(path: Path, data: dict, *, compact: bool | None = None) ->
 
 def ensure_redirect_page(username: str) -> None:
     clean = str(username or '').strip().lower()
-    if not USERNAME_RE.match(clean):
+    if not USERNAME_RE.match(clean) or clean in manage_user.RESERVED_USERNAMES:
         raise ValueError('Invalid username')
     safe_u = html.escape(clean, quote=True)
     redirect_dir = DATA_DIR / clean
@@ -2768,6 +2935,12 @@ def _etag_matches(if_none_match: str, etag: str) -> bool:
 
 class SelfLearnerSyncHandler(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
+    SOCKET_TIMEOUT_SEC = 30.0
+
+    def setup(self) -> None:
+        if self.request is not None:
+            self.request.settimeout(self.SOCKET_TIMEOUT_SEC)
+        super().setup()
 
     def log_message(self, fmt: str, *args) -> None:
         ts = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
@@ -2794,7 +2967,11 @@ class SelfLearnerSyncHandler(BaseHTTPRequestHandler):
             self.send_header('Content-Encoding', 'gzip')
             self.send_header('Vary', 'Accept-Encoding')
         self.send_header('Content-Length', str(len(body)))
-        self.send_header('Cache-Control', 'no-store, no-cache, must-revalidate')
+        has_custom_cache_control = bool(
+            extra_headers and any(str(hk).lower() == 'cache-control' for hk in extra_headers)
+        )
+        if not has_custom_cache_control:
+            self.send_header('Cache-Control', 'no-store, no-cache, must-revalidate')
         if extra_headers:
             for hk, hv in extra_headers.items():
                 self.send_header(hk, hv)
@@ -2887,10 +3064,60 @@ class SelfLearnerSyncHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _get_header_list(self, name: str) -> list[str]:
+        if hasattr(self.headers, 'get_all'):
+            return list(self.headers.get_all(name) or [])
+        val = self.headers.get(name)
+        return [val] if val is not None else []
+
+    def _check_framing(self) -> bool:
+        cl_headers = self._get_header_list('Content-Length')
+        te_headers = self._get_header_list('Transfer-Encoding')
+        if len(cl_headers) > 1 or (te_headers and cl_headers):
+            self.close_connection = True
+            self.send_json(
+                400,
+                {'error': 'bad_request', 'message': '無效的 HTTP 內容長度標頭'},
+                close=True,
+            )
+            return False
+        if cl_headers:
+            raw_cl = str(cl_headers[0]).strip()
+            if not re.match(r'^[0-9]+$', raw_cl):
+                self.close_connection = True
+                self.send_json(
+                    400,
+                    {'error': 'bad_request', 'message': '無效的 Content-Length 標頭'},
+                    close=True,
+                )
+                return False
+        if te_headers:
+            joined_te = ','.join(str(x) for x in te_headers).lower()
+            tokens = [t.strip() for t in joined_te.split(',') if t.strip()]
+            if tokens != ['chunked']:
+                self.close_connection = True
+                self.send_json(
+                    400,
+                    {'error': 'bad_request', 'message': '不支援的 Transfer-Encoding 標頭'},
+                    close=True,
+                )
+                return False
+        return True
+
     def drain_body(self) -> None:
+        if 'Transfer-Encoding' in self.headers:
+            self.close_connection = True
+            return
+        cl_headers = self._get_header_list('Content-Length')
+        if len(cl_headers) > 1:
+            self.close_connection = True
+            return
         try:
-            length = int(self.headers.get('Content-Length') or '0')
+            length = int(str(cl_headers[0]).strip()) if cl_headers else 0
         except ValueError:
+            self.close_connection = True
+            return
+        if length < 0:
             self.close_connection = True
             return
         if 0 < length <= 10 * 1024 * 1024:
@@ -2946,8 +3173,13 @@ class SelfLearnerSyncHandler(BaseHTTPRequestHandler):
 
     def stream_body_to_temp(self, max_bytes: int = MAX_APKG_UPLOAD_BYTES) -> tuple[Path, int]:
         """Stream Content-Length or chunked HTTP body into a temp .apkg file without buffering in RAM."""
-        te = (self.headers.get('Transfer-Encoding') or '').lower()
-        raw_cl = (self.headers.get('Content-Length') or '').strip()
+        cl_headers = self._get_header_list('Content-Length')
+        te_headers = self._get_header_list('Transfer-Encoding')
+        if len(cl_headers) > 1 or (te_headers and cl_headers):
+            self.close_connection = True
+            raise ValueError('無效的 HTTP 內容長度標頭')
+        te = ','.join(str(x) for x in te_headers).lower()
+        raw_cl = (str(cl_headers[0]).strip() if cl_headers else '')
         chunk_buf = 1024 * 1024  # 1 MB streaming read blocks
 
         tf = tempfile.NamedTemporaryFile(prefix='apkg_upload_', suffix='.apkg', delete=False)
@@ -2959,17 +3191,29 @@ class SelfLearnerSyncHandler(BaseHTTPRequestHandler):
                     while True:
                         size_line = self.rfile.readline(65536)
                         if not size_line:
+                            self.close_connection = True
                             raise ValueError('Chunked 上傳連線提前中斷')
+                        if not size_line.endswith(b'\n'):
+                            self.close_connection = True
+                            raise ValueError('Chunked 區塊標頭過長')
                         hex_part = size_line.split(b';', 1)[0].strip()
-                        try:
-                            csize = int(hex_part, 16)
-                        except ValueError as exc:
-                            raise ValueError('無效的 Chunked 區塊大小') from exc
+                        if not re.match(rb'^[0-9a-fA-F]{1,8}$', hex_part):
+                            self.close_connection = True
+                            raise ValueError('無效的 Chunked 區塊大小')
+                        csize = int(hex_part, 16)
                         if csize == 0:
+                            trailer_lines = 0
                             while True:
                                 trailer = self.rfile.readline(65536)
                                 if not trailer or trailer in (b'\r\n', b'\n'):
                                     break
+                                if not trailer.endswith(b'\n'):
+                                    self.close_connection = True
+                                    raise ValueError('Chunked trailer 格式過長')
+                                trailer_lines += 1
+                                if trailer_lines > 32:
+                                    self.close_connection = True
+                                    raise ValueError('Chunked trailer 行數超過上限')
                             break
                         if total + csize > max_bytes:
                             self.close_connection = True
@@ -2978,17 +3222,22 @@ class SelfLearnerSyncHandler(BaseHTTPRequestHandler):
                         while rem > 0:
                             data = self.rfile.read(min(rem, chunk_buf))
                             if not data:
+                                self.close_connection = True
                                 raise ValueError('上傳內容未完成，連線中斷')
                             tf.write(data)
                             rem -= len(data)
                             total += len(data)
                         crlf = self.rfile.readline(16)
                         if crlf not in (b'\r\n', b'\n'):
+                            self.close_connection = True
                             raise ValueError('Chunked 結尾格式錯誤')
                     if total <= 0:
                         raise ValueError('上傳的檔案為空 (0 bytes)')
                     return tmp_path, total
 
+                if raw_cl and not re.match(r'^[0-9]+$', raw_cl):
+                    self.close_connection = True
+                    raise ValueError('Content-Length 格式無效')
                 try:
                     length = int(raw_cl or '0')
                 except ValueError as exc:
@@ -3085,7 +3334,7 @@ class SelfLearnerSyncHandler(BaseHTTPRequestHandler):
         return raw_path
 
     def do_GET(self) -> None:
-        if not self._check_host():
+        if not self._check_framing() or not self._check_host():
             return
         path = self._normalized_api_path()
         if path in ('/healthz', '/SelfLearner/api/health'):
@@ -3230,9 +3479,18 @@ class SelfLearnerSyncHandler(BaseHTTPRequestHandler):
                     sheet_url, tab_name, allow_oauth=is_admin
                 )
                 csv_bytes = csv_text.encode('utf-8')
+                safe_tab = (
+                    re.sub(r'[\x00-\x1f\x7f]+', ' ', str(resolved_label or ''))
+                    .encode('ascii', 'ignore')
+                    .decode('ascii')
+                    .strip()[:128]
+                    or 'sheet'
+                )
                 self.send_response(200)
                 self.send_header('Content-Type', 'text/csv; charset=utf-8')
-                self.send_header('X-Sheet-Tab', resolved_label.encode('ascii', 'ignore').decode('ascii') or 'sheet')
+                self.send_header('X-Sheet-Tab', safe_tab)
+                self.send_header('Cache-Control', 'no-store')
+                self.send_header('X-Content-Type-Options', 'nosniff')
                 self.send_header('Content-Length', str(len(csv_bytes)))
                 self.end_headers()
                 self.wfile.write(csv_bytes)
@@ -3255,7 +3513,7 @@ class SelfLearnerSyncHandler(BaseHTTPRequestHandler):
         m_status = re.match(r'^/SelfLearner/api/decks/([^/]+)/status$', path)
         if m_status:
             deck_id = m_status.group(1).strip().lower()
-            if not DECK_ID_RE.match(deck_id):
+            if not DECK_ID_RE.match(deck_id) or deck_id.endswith(_RESERVED_DECK_SUFFIXES):
                 self.send_json(400, {'error': 'invalid_deck_id', 'message': '無效的牌組 ID'})
                 return
             if deck_id == 'gsat_level3':
@@ -3316,7 +3574,7 @@ class SelfLearnerSyncHandler(BaseHTTPRequestHandler):
 
         if path.startswith('/SelfLearner/api/decks/'):
             deck_id = path[len('/SelfLearner/api/decks/') :].strip().lower()
-            if not DECK_ID_RE.match(deck_id):
+            if not DECK_ID_RE.match(deck_id) or deck_id.endswith(_RESERVED_DECK_SUFFIXES):
                 self.send_json(400, {'error': 'invalid_deck_id', 'message': '無效的牌組 ID'})
                 return
             if deck_id == 'gsat_level3':
@@ -3340,7 +3598,7 @@ class SelfLearnerSyncHandler(BaseHTTPRequestHandler):
         self.send_json(404, {'error': 'not_found', 'message': 'API endpoint not found'})
 
     def do_PUT(self) -> None:
-        if not self._check_host() or not self._check_origin():
+        if not self._check_framing() or not self._check_host() or not self._check_origin():
             return
         auth_user, is_admin = self._require_auth()
         if not auth_user:
@@ -3349,7 +3607,7 @@ class SelfLearnerSyncHandler(BaseHTTPRequestHandler):
         m_deck = re.match(r'^/SelfLearner/api/decks/([^/]+)$', path)
         if m_deck:
             deck_id = m_deck.group(1).strip().lower()
-            if not DECK_ID_RE.match(deck_id) or deck_id in SYSTEM_PROTECTED_DECKS:
+            if not DECK_ID_RE.match(deck_id) or _is_reserved_deck_id(deck_id):
                 self.drain_body()
                 self.send_json(400, {'error': 'invalid_deck_id', 'message': '不允許修改內建核心字庫或無效牌組 ID'})
                 return
@@ -3361,7 +3619,7 @@ class SelfLearnerSyncHandler(BaseHTTPRequestHandler):
             deck_file = DECKS_DIR / f'{deck_id}.json'
             auto_enrich = bool(body.get('autoEnrich', False))
             requested_title = _sanitize_text_field(body.get('title'), 120) if body.get('title') is not None else ''
-            with get_deck_lock(deck_id):
+            with _DECK_CREATE_LOCK, get_deck_lock(deck_id):
                 if deck_file.exists():
                     existing = json.loads(deck_file.read_text(encoding='utf-8'))
                     existing.setdefault('id', deck_id)
@@ -3387,7 +3645,11 @@ class SelfLearnerSyncHandler(BaseHTTPRequestHandler):
                         'words': [],
                     }
                 resolved_title = requested_title or str(existing.get('title') or deck_id).strip()
-                dup = find_deck_by_title(resolved_title, exclude_deck_id=deck_id)
+                dup = find_deck_by_title(
+                    resolved_title,
+                    exclude_deck_id=deck_id,
+                    owner=None if is_admin else auth_user,
+                )
                 if dup:
                     self.send_json(
                         409,
@@ -3544,7 +3806,7 @@ class SelfLearnerSyncHandler(BaseHTTPRequestHandler):
         self._handle_user_save(auth_user, is_admin)
 
     def do_DELETE(self) -> None:
-        if not self._check_host() or not self._check_origin():
+        if not self._check_framing() or not self._check_host() or not self._check_origin():
             return
         auth_user, is_admin = self._require_auth()
         if not auth_user:
@@ -3554,7 +3816,7 @@ class SelfLearnerSyncHandler(BaseHTTPRequestHandler):
         if m:
             deck_id = m.group(1).strip().lower()
             word_id = m.group(2).strip()
-            if not DECK_ID_RE.match(deck_id) or not WORD_ID_RE.match(word_id) or deck_id in SYSTEM_PROTECTED_DECKS:
+            if not DECK_ID_RE.match(deck_id) or not WORD_ID_RE.match(word_id) or _is_reserved_deck_id(deck_id):
                 self.drain_body()
                 self.send_json(400, {'error': 'invalid_request', 'message': '不允許刪除內建字庫或無效 ID'})
                 return
@@ -3611,7 +3873,7 @@ class SelfLearnerSyncHandler(BaseHTTPRequestHandler):
         if m_deck:
             deck_id = m_deck.group(1).strip().lower()
             self.drain_body()
-            if not DECK_ID_RE.match(deck_id) or deck_id in SYSTEM_PROTECTED_DECKS:
+            if not DECK_ID_RE.match(deck_id) or _is_reserved_deck_id(deck_id):
                 self.send_json(400, {'error': 'invalid_request', 'message': '系統核心字庫無法刪除，僅可於帳號設定中隱藏或自手機移除'})
                 return
             deck_file = DECKS_DIR / f'{deck_id}.json'
@@ -3668,7 +3930,7 @@ class SelfLearnerSyncHandler(BaseHTTPRequestHandler):
         self.send_json(404, {'error': 'not_found', 'message': 'API endpoint not found'}, close=self.close_connection)
 
     def do_POST(self) -> None:
-        if not self._check_host() or not self._check_origin():
+        if not self._check_framing() or not self._check_host() or not self._check_origin():
             return
         path = self._normalized_api_path()
 
@@ -3918,9 +4180,14 @@ class SelfLearnerSyncHandler(BaseHTTPRequestHandler):
                     if not sheet_tab and resolved_label not in ('default', 'CSV'):
                         sheet_tab = resolved_label
                 title = raw_title or _sanitize_text_field(sheet_tab, 120) or 'Imported Training List'
+                if custom_id:
+                    norm_cid = re.sub(r'[^a-z0-9_-]+', '_', custom_id.strip().lower()).strip('_-')
+                    if _is_reserved_deck_id(custom_id) or _is_reserved_deck_id(norm_cid):
+                        self.send_json(400, {'error': 'invalid_deck_id', 'message': '不允許覆寫系統保護字庫或保留名稱'})
+                        return
                 deck_slug = import_training_list.make_deck_slug(title, custom_id)
-                if deck_slug in SYSTEM_PROTECTED_DECKS:
-                    self.send_json(400, {'error': 'invalid_deck_id', 'message': '不允許覆寫系統保護字庫'})
+                if _is_reserved_deck_id(deck_slug):
+                    self.send_json(400, {'error': 'invalid_deck_id', 'message': '不允許覆寫系統保護字庫或保留名稱'})
                     return
                 with get_deck_lock(deck_slug):
                     existing_path = DECKS_DIR / f'{deck_slug}.json'
@@ -3971,20 +4238,11 @@ class SelfLearnerSyncHandler(BaseHTTPRequestHandler):
             if not title:
                 self.send_json(400, {'error': 'missing_title', 'message': '請輸入牌組名稱'})
                 return
-            dup = find_deck_by_title(title)
-            if dup:
-                self.send_json(
-                    409,
-                    {
-                        'error': 'duplicate_deck_title',
-                        'message': f"已存在相同名稱的牌組「{dup['title']}」，不允許建立重複名稱的牌組",
-                        'existingDeckId': dup['id'],
-                    },
-                )
-                return
-            DECKS_DIR.mkdir(parents=True, exist_ok=True)
-            deck_id = make_deck_slug(title, custom_id)
-            ts = now_iso()
+            if custom_id:
+                norm_cid = re.sub(r'[^a-z0-9_-]+', '_', custom_id.strip().lower()).strip('_-')
+                if _is_reserved_deck_id(custom_id) or _is_reserved_deck_id(norm_cid):
+                    self.send_json(400, {'error': 'invalid_deck_id', 'message': '不允許使用系統保留的牌組 ID'})
+                    return
 
             clean_source_ids: list[str] | None = None
             if source_deck_id in REFERENCE_SOURCE_DECKS and source_word_ids_raw is not None:
@@ -4002,33 +4260,49 @@ class SelfLearnerSyncHandler(BaseHTTPRequestHandler):
                         else '連結 Word database・零重複儲存'
                     )
 
-            deck_obj = {
-                'id': deck_id,
-                'title': title,
-                'edition': edition,
-                'owner': owner,
-                'visibility': visibility,
-                'createdAt': ts,
-                'updatedAt': ts,
-                'totalWords': len(clean_source_ids) if clean_source_ids is not None else 0,
-                'totalUnits': max(1, (len(clean_source_ids) + 199) // 200) if clean_source_ids is not None else 1,
-                'pendingCount': 0,
-                'enrichStatus': 'idle',
-                'isBuiltin': False,
-                'isSystemProtected': False,
-                'apkgUrl': None,
-                'nextSeq': 1,
-                'words': [],
-            }
-            if source_deck_id and clean_source_ids is not None:
-                deck_obj['sourceDeckId'] = source_deck_id
-                deck_obj['sourceWordIds'] = clean_source_ids
-            if google_sheet_url:
-                deck_obj['googleSheetUrl'] = google_sheet_url
+            with _DECK_CREATE_LOCK:
+                dup = find_deck_by_title(title, owner=None if is_admin else auth_user)
+                if dup:
+                    self.send_json(
+                        409,
+                        {
+                            'error': 'duplicate_deck_title',
+                            'message': f"已存在相同名稱的牌組「{dup['title']}」，不允許建立重複名稱的牌組",
+                            'existingDeckId': dup['id'],
+                        },
+                    )
+                    return
+                DECKS_DIR.mkdir(parents=True, exist_ok=True)
+                deck_id = make_deck_slug(title, custom_id)
+                ts = now_iso()
 
-            deck_file = DECKS_DIR / f'{deck_id}.json'
-            with get_deck_lock(deck_id):
-                write_json_atomic(deck_file, deck_obj)
+                deck_obj = {
+                    'id': deck_id,
+                    'title': title,
+                    'edition': edition,
+                    'owner': owner,
+                    'visibility': visibility,
+                    'createdAt': ts,
+                    'updatedAt': ts,
+                    'totalWords': len(clean_source_ids) if clean_source_ids is not None else 0,
+                    'totalUnits': max(1, (len(clean_source_ids) + 199) // 200) if clean_source_ids is not None else 1,
+                    'pendingCount': 0,
+                    'enrichStatus': 'idle',
+                    'isBuiltin': False,
+                    'isSystemProtected': False,
+                    'apkgUrl': None,
+                    'nextSeq': 1,
+                    'words': [],
+                }
+                if source_deck_id and clean_source_ids is not None:
+                    deck_obj['sourceDeckId'] = source_deck_id
+                    deck_obj['sourceWordIds'] = clean_source_ids
+                if google_sheet_url:
+                    deck_obj['googleSheetUrl'] = google_sheet_url
+
+                deck_file = DECKS_DIR / f'{deck_id}.json'
+                with get_deck_lock(deck_id):
+                    write_json_atomic(deck_file, deck_obj)
 
             if clean_source_ids and source_deck_id == 'en_freq_20k':
                 enqueue_freq20k_priority_ids(clean_source_ids)
@@ -4043,7 +4317,7 @@ class SelfLearnerSyncHandler(BaseHTTPRequestHandler):
         m_words = re.match(r'^/SelfLearner/api/decks/([^/]+)/words$', path)
         if m_words:
             deck_id = m_words.group(1).strip().lower()
-            if not DECK_ID_RE.match(deck_id) or deck_id in SYSTEM_PROTECTED_DECKS:
+            if not DECK_ID_RE.match(deck_id) or _is_reserved_deck_id(deck_id):
                 self.drain_body()
                 self.send_json(400, {'error': 'invalid_deck_id', 'message': '不允許修改內建核心字庫或無效牌組 ID'})
                 return
@@ -4239,7 +4513,7 @@ class SelfLearnerSyncHandler(BaseHTTPRequestHandler):
         if m_pause:
             deck_id = m_pause.group(1).strip().lower()
             action = m_pause.group(2)
-            if not DECK_ID_RE.match(deck_id) or deck_id == 'gsat_level3':
+            if not DECK_ID_RE.match(deck_id) or deck_id == 'gsat_level3' or deck_id.endswith(_RESERVED_DECK_SUFFIXES):
                 self.drain_body()
                 self.send_json(400, {'error': 'invalid_deck_id', 'message': '無效的牌組 ID'})
                 return
@@ -4295,7 +4569,7 @@ class SelfLearnerSyncHandler(BaseHTTPRequestHandler):
         m_enrich = re.match(r'^/SelfLearner/api/decks/([^/]+)/enrich$', path)
         if m_enrich:
             deck_id = m_enrich.group(1).strip().lower()
-            if not DECK_ID_RE.match(deck_id) or deck_id == 'gsat_level3':
+            if not DECK_ID_RE.match(deck_id) or deck_id == 'gsat_level3' or deck_id.endswith(_RESERVED_DECK_SUFFIXES):
                 self.drain_body()
                 self.send_json(400, {'error': 'invalid_deck_id', 'message': '內建字庫無須補齊或無效牌組 ID'})
                 return
@@ -4407,12 +4681,12 @@ class SelfLearnerSyncHandler(BaseHTTPRequestHandler):
             if body is None:
                 return
             username = str(body.get('user', '')).strip().lower()
-            if not USERNAME_RE.match(username):
+            if not USERNAME_RE.match(username) or username in manage_user.RESERVED_USERNAMES:
                 self.send_json(
                     400,
                     {
                         'error': 'invalid_username',
-                        'message': '使用者名稱僅限英數字、底線與連字號 (1~32 字元)',
+                        'message': '使用者名稱僅限英數字、底線與連字號 (1~32 字元)，且不可使用系統保留名稱',
                     },
                 )
                 return
@@ -4427,7 +4701,7 @@ class SelfLearnerSyncHandler(BaseHTTPRequestHandler):
                     )
                     return
                 new_state = create_empty_state(username)
-                write_json_atomic(user_file, new_state, compact=True)
+                write_json_atomic(user_file, new_state, compact=True, mode=0o600)
                 ensure_redirect_page(username)
                 raw_tok, _role = manage_user.issue_user_token(
                     username,
@@ -4435,9 +4709,10 @@ class SelfLearnerSyncHandler(BaseHTTPRequestHandler):
                     tokens_path=_get_tokens_path(),
                     admin_users=_get_admin_users(),
                 )
+                _invalidate_tokens_cache()
             resp_payload = dict(new_state)
             resp_payload['token'] = raw_tok
-            self.send_json(201, resp_payload)
+            self.send_json(201, resp_payload, extra_headers={'Cache-Control': 'no-store'})
             return
 
         m_import_apkg = re.match(r'^/SelfLearner/api/user/([^/]+)/import-apkg$', path)
@@ -4531,7 +4806,7 @@ class SelfLearnerSyncHandler(BaseHTTPRequestHandler):
                 fresh['createdAt'] = existing.get('createdAt') or fresh['createdAt']
                 fresh['hiddenDecks'] = preserved_hidden
                 fresh['dailyHistory'] = {}
-                write_json_atomic(user_file, fresh, compact=True)
+                write_json_atomic(user_file, fresh, compact=True, mode=0o600)
             self.send_json(
                 200,
                 {
@@ -4583,7 +4858,7 @@ class SelfLearnerSyncHandler(BaseHTTPRequestHandler):
                     cur_hidden = [d for d in cur_hidden if d != target_deck]
                 existing['hiddenDecks'] = cur_hidden
                 existing['updatedAt'] = now_iso()
-                write_json_atomic(user_file, existing, compact=True)
+                write_json_atomic(user_file, existing, compact=True, mode=0o600)
             self.send_json(200, existing)
             return
 
@@ -4706,7 +4981,7 @@ class SelfLearnerSyncHandler(BaseHTTPRequestHandler):
                 },
                 'dailyHistory': daily_history,
             }
-            write_json_atomic(user_file, updated_state, compact=True)
+            write_json_atomic(user_file, updated_state, compact=True, mode=0o600)
 
         if compact_reply:
             self.send_json(
@@ -4722,11 +4997,59 @@ class SelfLearnerSyncHandler(BaseHTTPRequestHandler):
             self.send_json(200, updated_state, compact=True)
 
 
+class BoundedThreadingHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    block_on_close = False
+    request_queue_size = 128
+
+    def __init__(
+        self,
+        server_address,
+        RequestHandlerClass,
+        bind_and_activate: bool = True,
+        max_connections: int | None = None,
+    ) -> None:
+        if max_connections is None:
+            try:
+                max_connections = int(os.environ.get('SELFLEARNER_MAX_CONNECTIONS', '128'))
+            except ValueError:
+                max_connections = 128
+        self._conn_sem = threading.Semaphore(max(1, max_connections))
+        super().__init__(server_address, RequestHandlerClass, bind_and_activate=bind_and_activate)
+
+    def process_request(self, request, client_address) -> None:
+        if not self._conn_sem.acquire(blocking=False):
+            try:
+                request.settimeout(2.0)
+                request.sendall(
+                    b'HTTP/1.1 503 Service Unavailable\r\n'
+                    b'Connection: close\r\n'
+                    b'Content-Length: 0\r\n\r\n'
+                )
+            except OSError:
+                pass
+            finally:
+                self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._conn_sem.release()
+            self.shutdown_request(request)
+            raise
+
+    def process_request_thread(self, request, client_address) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._conn_sem.release()
+
+
 def main() -> None:
     USER_DIR.mkdir(parents=True, exist_ok=True)
     DECKS_DIR.mkdir(parents=True, exist_ok=True)
     threading.Thread(target=quota_watchdog_loop, daemon=True, name='quota-watchdog').start()
-    server = ThreadingHTTPServer((HOST, PORT), SelfLearnerSyncHandler)
+    server = BoundedThreadingHTTPServer((HOST, PORT), SelfLearnerSyncHandler)
     print(
         f'SelfLearner Sync Server listening on {HOST}:{PORT} '
         f'(USER_DIR={USER_DIR}, DECKS_DIR={DECKS_DIR}, watchdog={WATCHDOG_INTERVAL_SEC}s)',

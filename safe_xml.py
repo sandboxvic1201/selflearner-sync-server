@@ -5,7 +5,7 @@ Hardened, zero-dependency pure-Python XML parser (ElementTree-compatible subset)
 Security properties:
 - Zero stdlib `xml.*` imports (immune to expat/DTD/billion-laughs vulnerabilities).
 - Rejects ANY `<!` construct other than `<!-- ... -->` and `<![CDATA[ ... ]]>`.
-- Enforces `max_bytes` (before decode), `max_depth`, and `max_elements`.
+- Enforces `max_bytes` (before decode), `max_depth`, `max_elements`, and `max_attributes`.
 - Rejects UTF-16/UTF-32 BOMs, BOM/encoding mismatches, unknown named entities,
   and illegal XML 1.0 characters or numeric character references.
 - Implements XML Namespaces 1.0 (default namespace on elements only, built-in
@@ -322,10 +322,11 @@ def safe_xml_fromstring(
     max_bytes: int = 32 * 1024 * 1024,
     max_depth: int = 64,
     max_elements: int = 2_000_000,
+    max_attributes: int = 128,
 ) -> SafeXMLElement:
     """Parse XML bytes/str safely into a SafeXMLElement tree."""
-    if max_bytes <= 0 or max_depth <= 0 or max_elements <= 0:
-        raise SafeXMLError("max_bytes, max_depth, and max_elements must be positive")
+    if max_bytes <= 0 or max_depth <= 0 or max_elements <= 0 or max_attributes <= 0:
+        raise SafeXMLError("max_bytes, max_depth, max_elements, and max_attributes must be positive")
 
     text = _decode_xml_input(data, max_bytes)
     if "\r" in text:
@@ -407,7 +408,13 @@ def safe_xml_fromstring(
                     elem_ns_id = next_ns_id
                     next_ns_id += 1
 
+                attr_count = 0
                 for am in attr_re_finditer(attr_str):
+                    attr_count += 1
+                    if attr_count > max_attributes:
+                        raise SafeXMLError(
+                            f"XML element attribute count exceeds max_attributes ({max_attributes})"
+                        )
                     aname = am.group(1)
                     if aname in seen_raw_attrs:
                         raise SafeXMLError(f"Duplicate attribute {aname!r}")

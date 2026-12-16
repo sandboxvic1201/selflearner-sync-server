@@ -4,7 +4,8 @@ services:
     container_name: selflearner-sync
     restart: unless-stopped
     ports:
-      - "8091:8091"
+      # Bound to localhost by default. For trusted home LAN access, use "8091:8091".
+      - "127.0.0.1:8091:8091"
     environment:
       SELFLEARNER_HOST: "0.0.0.0"
       SELFLEARNER_PORT: "8091"
@@ -19,8 +20,11 @@ services:
       # SELFLEARNER_ALLOWED_HOSTS: "sync.example.com"
     volumes:
       - ./data:/data
+    read_only: true
     tmpfs:
-      - /tmp
+      - /tmp:rw,noexec,nosuid,nodev,size=256m
+    pids_limit: 128
+    mem_limit: 1g
     cap_drop:
       - ALL
     security_opt:
