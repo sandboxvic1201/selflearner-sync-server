@@ -14,6 +14,8 @@
 
 📱 **SelfLearner iOS 앱 사용 가이드**：[English](docs/APP_GUIDE.md) · [繁體中文](docs/APP_GUIDE.zh-TW.md) · [简体中文](docs/APP_GUIDE.zh-CN.md) · [日本語](docs/APP_GUIDE.ja.md) · [**한국어**](docs/APP_GUIDE.ko.md)
 
+🔒 **개인정보 처리방침**：[PRIVACY.md（English / 繁體中文）](PRIVACY.md)
+
 <br/>
 
 <img src="docs/images/hero-architecture.jpg" alt="SelfLearner Sync Server 아키텍처 다이어그램" width="100%"/>
@@ -414,6 +416,7 @@ sudo chown -R 10001:10001 ./data
 python3 -m unittest discover -s tests -v
 ```
 
-## 라이선스
+## 라이선스 및 개인정보 보호
 
-MIT License — [LICENSE](LICENSE) 참조.
+- **라이선스**：MIT License — [LICENSE](LICENSE) 참조.
+- **개인정보 처리방침**：광고 없음 · 추적 없음 · 개인정보 수집 없음 — [PRIVACY.md](PRIVACY.md) 참조.

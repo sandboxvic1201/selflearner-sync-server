@@ -14,6 +14,8 @@
 
 📱 **SelfLearner iOS App User Guide**: [English](docs/APP_GUIDE.md) · [繁體中文](docs/APP_GUIDE.zh-TW.md) · [简体中文](docs/APP_GUIDE.zh-CN.md) · [日本語](docs/APP_GUIDE.ja.md) · [한국어](docs/APP_GUIDE.ko.md)
 
+🔒 **Privacy Policy**: [PRIVACY.md (EN / 繁體中文)](PRIVACY.md)
+
 <br/>
 
 <img src="docs/images/hero-architecture.jpg" alt="SelfLearner Sync Server Architecture" width="100%"/>
@@ -472,6 +474,7 @@ Yes — both merge FSRS card states deterministically by timestamp and review co
 python3 -m unittest discover -s tests -v
 ```
 
-## License
+## License & Privacy
 
-MIT — see [LICENSE](LICENSE).
+- **License**: MIT — see [LICENSE](LICENSE).
+- **Privacy Policy**: Zero ads, zero tracking, zero personal data collection — see [PRIVACY.md](PRIVACY.md).

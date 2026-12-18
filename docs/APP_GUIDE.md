@@ -92,6 +92,7 @@ Tap the **Card Settings** icon in the top bar during study to:
 
 - **Dedicated Multi-Sense Cards**: Over **1,570** high-frequency polysemous words (like `defer`, `bark`, `charge`, `spring`, `run`) are pre-split into separate sense cards — each with its own FSRS progress, matching example sentence, collocations, and dedicated Kokoro audio.
 - **No-Spoiler Front Hint**: When a word has multiple senses, the front displays a natural English phrase cue (e.g. `💬 defer payment  1/2` vs. `💬 defer to authority  2/2`) so you know which meaning is being tested without spoiling the definition!
+- **Interactive Sibling Sense Picker**: Tap the **`N sense cards`** pill on the card back to browse every meaning of the word in a clean picker list, jump straight to any sibling sense card, and tap **Return** to come right back.
 - **Tap-to-Lookup Any English Word**: While reading an English definition, collocation, or example sentence on the card back, simply **tap any unfamiliar English word** to look it up instantly in the built-in 25k Word DB & 10k Phrase DB — play its pronunciation, add it to any deck, and tap **Return to Card** to jump straight back where you left off.
 
 ---
@@ -101,7 +102,7 @@ Tap the **Card Settings** icon in the top bar during study to:
 Perfect for commuting, walking, or doing chores without looking at your screen:
 
 1. Open **Loop Listening** from the Study or Decks view.
-2. Choose **one deck, multiple decks, or All Decks**.
+2. Choose **one deck, multiple decks, or All Decks** — and optionally pick **specific Units within each deck** to focus your listening session.
 3. Filter by **Due / Learning**, **Reviewed Today**, **Starred**, or **Max Interval Days** (automatically skips words you already mastered long-term).
 4. Configure **word + example playback order**, **per-deck speed**, **pause gap**, and an optional **Sleep Timer**.
 5. Lock your iPhone — playback continues smoothly in the background with **Lock Screen / AirPods Play, Pause, and Next/Previous** controls!
@@ -217,6 +218,8 @@ flowchart LR
 
 ## 9. Privacy, Tip Jar & Open-Source Attribution
 
-- **Zero Data Collection**: SelfLearner contains **zero ads, zero analytics SDKs, and zero tracking**. Your learning progress stays on your device, your private iCloud account, or your own self-hosted server.
+- **Zero Data Collection**: SelfLearner contains **zero ads, zero analytics SDKs, and zero tracking**. Your learning progress stays on your device, your private iCloud account, or your own self-hosted server. Read the full [Privacy Policy](../PRIVACY.md).
 - **Support the Author (Optional Tip Jar)**: Every feature in SelfLearner is 100% free. If the app helps your studies, you can optionally leave a one-time tip in **Settings → Support SelfLearner** via Apple In-App Purchase.
-- **Audio Attribution**: English neural pronunciations are generated with **Kokoro-82M** (Apache License 2.0). Full license details are available inside **Settings → Open-Source Licenses**.
+- **Open-Source & Data Attribution**:
+  - **Audio**: English neural pronunciations are generated with **Kokoro-82M** (Apache License 2.0). Full license text is available inside **Settings → Open-Source Licenses**.
+  - **Word Frequency & Lexicon Data**: Built using **wordfreq** (Apache-2.0 code / CC-BY-SA 4.0 frequency data), **ECDICT** (MIT License), and **lemminflect** (MIT License). Example sentences, collocations, and multilingual translations are newly generated original content.

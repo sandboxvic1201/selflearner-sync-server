@@ -14,6 +14,8 @@
 
 📱 **SelfLearner iOS App 使用指南**：[English](docs/APP_GUIDE.md) · [繁體中文](docs/APP_GUIDE.zh-TW.md) · [**简体中文**](docs/APP_GUIDE.zh-CN.md) · [日本語](docs/APP_GUIDE.ja.md) · [한국어](docs/APP_GUIDE.ko.md)
 
+🔒 **隐私政策**：[PRIVACY.md（English / 繁體中文）](PRIVACY.md)
+
 <br/>
 
 <img src="docs/images/hero-architecture.jpg" alt="SelfLearner Sync Server 系统架构图" width="100%"/>
@@ -422,6 +424,7 @@ sudo chown -R 10001:10001 ./data
 python3 -m unittest discover -s tests -v
 ```
 
-## 开源协议
+## 开源协议与隐私政策
 
-MIT License — 详见 [LICENSE](LICENSE)。
+- **开源协议**：MIT License — 详见 [LICENSE](LICENSE)。
+- **隐私政策**：零广告、零追踪、不收集个人数据 — 详见 [PRIVACY.md](PRIVACY.md)。
