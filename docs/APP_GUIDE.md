@@ -221,5 +221,6 @@ flowchart LR
 - **Zero Data Collection**: SelfLearner contains **zero ads, zero analytics SDKs, and zero tracking**. Your learning progress stays on your device, your private iCloud account, or your own self-hosted server. Read the full [Privacy Policy](../PRIVACY.md).
 - **Support the Author (Optional Tip Jar)**: Every feature in SelfLearner is 100% free. If the app helps your studies, you can optionally leave a one-time tip in **Settings → Support SelfLearner** via Apple In-App Purchase.
 - **Open-Source & Data Attribution**:
+  - **Spaced-Repetition Algorithms**: Uses **FSRS (Free Spaced Repetition Scheduler)** by Open Spaced Repetition (MIT License) with legacy compatibility for **Algorithm SM-2**, © Copyright SuperMemo World, 1991 (https://www.supermemo.com).
   - **Audio**: English neural pronunciations are generated with **Kokoro-82M** (Apache License 2.0). Full license text is available inside **Settings → Open-Source Licenses**.
   - **Word Frequency & Lexicon Data**: Built using **wordfreq** (Apache-2.0 code / CC-BY-SA 4.0 frequency data), **ECDICT** (MIT License), and **lemminflect** (MIT License). Example sentences, collocations, and multilingual translations are newly generated original content.

@@ -221,5 +221,6 @@ flowchart LR
 - **광고 없음 · 추적 없음**：광고 SDK나 제3자 분석 도구를 전혀 포함하지 않으며 사용자 개인정보를 수집하지 않습니다. 자세한 내용은 [개인정보 처리방침（Privacy Policy）](../PRIVACY.md)을 참고하세요.
 - **개발자 자율 후원（팁 박스）**：모든 핵심 기능은 100% 무료입니다. 학습에 도움이 되었다면 **설정 → 개발자 후원하기**에서 Apple 앱 내 결제로 커피 한 잔을 후원하실 수 있습니다.
 - **오픈소스 및 데이터 라이선스 고지**：
+  - **간격 반복 알고리즘**：Open Spaced Repetition 커뮤니티의 **FSRS（Free Spaced Repetition Scheduler）**（MIT License）를 사용하며 **Algorithm SM-2**, © Copyright SuperMemo World, 1991 (https://www.supermemo.com) 호환을 지원합니다.
   - **음성 모델**：영어 신경망 발음은 **Kokoro-82M**（Apache License 2.0）으로 생성되었습니다. 상세 라이선스는 앱 내 **설정 → 오픈소스 라이선스**에서 확인할 수 있습니다.
   - **단어 빈도·어휘 데이터**：**wordfreq**（코드 Apache-2.0 / 빈도 데이터 CC-BY-SA 4.0）, **ECDICT**（MIT License）, **lemminflect**（MIT License）를 기반으로 구축되었으며, 예문·연어 및 다국어 번역은 새롭게 생성된 오리지널 콘텐츠입니다.

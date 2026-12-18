@@ -221,5 +221,6 @@ flowchart LR
 - **零追蹤、零廣告**：App 不含任何廣告 SDK 或第三方分析工具，不蒐集使用者個資，詳見 [隱私權政策（Privacy Policy）](../PRIVACY.md)。
 - **自由贊助作者**：SelfLearner 核心功能 100% 免費無鎖功能；若這個工具對您的學習有幫助，可在 **設定 → 贊助支持開發者** 透過 Apple 官方 App 內購隨喜請喝咖啡。
 - **開源與資料授權署名**：
+  - **間隔重複演算法**：採用 Open Spaced Repetition 社群之 **FSRS（Free Spaced Repetition Scheduler）**（MIT License），並相容 **Algorithm SM-2**, © Copyright SuperMemo World, 1991 (https://www.supermemo.com)。
   - **語音模型**：英文自然神經語音採用 **Kokoro-82M**（Apache License 2.0）產生，完整授權全文可於 App 內 **設定 → 開源授權資訊** 查閱。
   - **詞頻與詞典資料**：詞表與詞形參考 **wordfreq**（程式碼 Apache-2.0／詞頻資料 CC-BY-SA 4.0）、**ECDICT**（MIT License）與 **lemminflect**（MIT License）；例句、搭配片語與多語翻譯均為全新原創生成內容。

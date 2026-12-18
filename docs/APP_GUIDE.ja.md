@@ -221,5 +221,6 @@ flowchart LR
 - **広告なし・トラッキングなし**：分析 SDK や広告 SDK は一切組み込んでおらず、個人情報を収集しません。詳細は [プライバシーポリシー（Privacy Policy）](../PRIVACY.md) をご覧ください。
 - **開発者への任意チップ**：全機能が完全無料です。学習に役立ったと感じていただけた場合のみ、**設定 → 開発者を応援する** から Apple アプリ内課金で任意にチップを送れます。
 - **オープンソース・データライセンス表記**：
+  - **間隔反復アルゴリズム**：Open Spaced Repetition コミュニティの **FSRS（Free Spaced Repetition Scheduler）**（MIT License）を採用し、**Algorithm SM-2**, © Copyright SuperMemo World, 1991 (https://www.supermemo.com) との互換性を備えています。
   - **音声モデル**：英語ニューラル音声は **Kokoro-82M**（Apache License 2.0）で生成しています。詳細はアプリ内の **設定 → オープンソースライセンス** をご確認ください。
   - **頻度・辞書データ**：**wordfreq**（コード Apache-2.0／頻度データ CC-BY-SA 4.0）、**ECDICT**（MIT License）、**lemminflect**（MIT License）を活用し、例文・コロケーション・多言語訳はオリジナル生成コンテンツです。

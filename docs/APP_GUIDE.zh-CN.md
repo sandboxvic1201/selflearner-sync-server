@@ -221,5 +221,6 @@ flowchart LR
 - **零广告、零追踪**：App 不集成任何广告或第三方统计 SDK，不收集用户隐私数据，详见 [隐私政策（Privacy Policy）](../PRIVACY.md)。
 - **自愿赞赏作者**：核心功能 100% 免费开放；如果这款 App 对您的学习有帮助，欢迎在 **设置 → 赞助支持开发者** 通过 Apple 应用内购买随心请喝一杯咖啡。
 - **开源与数据许可归属**：
+  - **间隔重复算法**：采用 Open Spaced Repetition 社区的 **FSRS（Free Spaced Repetition Scheduler）**（MIT License），并兼容 **Algorithm SM-2**, © Copyright SuperMemo World, 1991 (https://www.supermemo.com)。
   - **语音模型**：英语自然神经发音由 **Kokoro-82M**（Apache License 2.0）生成，完整许可声明可在 App 内 **设置 → 开源许可信息** 查看。
   - **词频与词典数据**：词频与词形参考 **wordfreq**（代码 Apache-2.0 / 词频数据 CC-BY-SA 4.0）、**ECDICT**（MIT License）与 **lemminflect**（MIT License）；例句、短语搭配与多语翻译均为原创生成内容。
